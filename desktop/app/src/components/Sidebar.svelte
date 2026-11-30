@@ -18,6 +18,7 @@
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Eraser from '@lucide/svelte/icons/eraser';
+  import Unlink from '@lucide/svelte/icons/unlink';
   import { tick } from 'svelte';
   import ContextMenu from './ContextMenu.svelte';
   import { app } from '../lib/state.svelte.js';
@@ -72,6 +73,13 @@
     document.getElementById('mapped-in-explorer')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
+  async function unmap(m) {
+    if (!confirm(`Unmap ${m.name}? It's removed from this computer; nothing changes in the cloud.`)) return;
+    const done = await mounts.remove(m.id);
+    // Files not uploaded yet: the confirmation sheet lives with the mappings in Settings.
+    if (!done && mounts.confirmUnmap) manageMappings();
+  }
+
   function mappingMenu(e, m) {
     e.preventDefault();
     menu = {
@@ -83,6 +91,7 @@
         { label: 'Free up space', icon: Eraser, disabled: !m.status?.connected, run: () => mounts.freeUpSpace(m.id) },
         'separator',
         { label: 'Manage…', icon: Settings, run: manageMappings },
+        { label: 'Unmap…', icon: Unlink, danger: true, run: () => unmap(m) },
       ],
     };
   }

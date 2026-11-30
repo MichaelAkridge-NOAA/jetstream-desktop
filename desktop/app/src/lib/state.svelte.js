@@ -3,6 +3,7 @@
 import { api, eventsUrl, setApiBase } from './api.js';
 import { inQuietHours, notifyLevel } from './notify.js';
 import { checkMilestones } from './milestones.js';
+import { pushSample } from './flightdeck.js';
 export { inQuietHours, notifyLevel };
 import { jobDestination, normalizeDestination, basename, bytes, duration } from './format.js';
 import { appInfo, cancelCloudOp, checkUpdate, ensureNotificationPermission, setThumbnailCacheLimit, getServerStatus, listReceipts, makeReceipt, newOpId, notify, onServerStatus, revealPath, setTransferLimit } from './platform.js';
@@ -170,6 +171,10 @@ class AppState {
   whatsNew = $state(null);
   /** The command palette (Ctrl+K). */
   paletteOpen = $state(false);
+  /** The live view of a running sync: its job id, or null. */
+  flightDeck = $state(null);
+  /** Bumped on every speed sample, so the live view redraws. */
+  speedTick = $state(0);
   /** Synced folders page: search text, filter (all | attention | new | syncing | ok | hidden) and tag. */
   folderQuery = $state({ text: '', filter: 'all', tag: null });
   /** Uploads that just finished, by preset id: { files, bytes, seconds, at } (shown on the card for a moment). */
@@ -189,6 +194,8 @@ class AppState {
 
   #events = null;
   #speed = new Map();
+  #speedHistory = new Map();
+  #speedHeld = new Set();
   #toastId = 0;
   /** Split uploads already announced as finished (cleared when one runs again). */
   #announcedGroups = new Set();
@@ -315,6 +322,9 @@ class AppState {
       const { job_id } = JSON.parse(e.data);
       const { [job_id]: _removed, ...rest } = this.jobs;
       this.jobs = rest;
+      this.#speed.delete(job_id);
+      this.#speedHistory.delete(job_id);
+      this.#speedHeld.delete(job_id);
     });
     source.addEventListener('job_finished', (e) => this.#jobFinished(JSON.parse(e.data)));
     source.onerror = () => {
@@ -344,6 +354,32 @@ class AppState {
     } else {
       this.#speed.set(job.job_id, { bytes: job.bytes_uploaded || 0, at: now, rate: 0 });
     }
+    const history = this.#speedHistory.get(job.job_id) || [];
+    pushSample(history, { at: now, bytes: job.bytes_uploaded || 0, rate: this.#speed.get(job.job_id).rate, held: this.#speedHeld.has(job.job_id) });
+    this.#speedHistory.delete(job.job_id);
+    this.#speedHistory.set(job.job_id, history);
+    while (this.#speedHistory.size > 50) this.#speedHistory.delete(this.#speedHistory.keys().next().value);
+    this.speedTick++;
+  }
+
+  /** Speed samples of a job ({ at, bytes, rate, held }), oldest first, since the app saw it run. */
+  speedHistoryOf(jobId) {
+    return this.#speedHistory.get(jobId) || [];
+  }
+
+  /** From the live view: note pauses and offline waits, and keep sampling when no progress
+   * arrives (a paused job sends none). */
+  tickSpeed(jobId, held) {
+    if (held) this.#speedHeld.add(jobId);
+    else this.#speedHeld.delete(jobId);
+    const job = this.jobs[jobId];
+    const last = this.#speedHistory.get(jobId)?.at(-1);
+    if (job?.status === 'running' && (!last || Date.now() - last.at >= 2000)) this.#sampleSpeed(job);
+  }
+
+  openFlightDeck(jobId) {
+    this.paletteOpen = false;
+    this.flightDeck = jobId;
   }
 
   /** Bytes per second for a running job (smoothed), or 0 if unknown. */

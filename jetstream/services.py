@@ -1016,6 +1016,9 @@ class JobActivity:
         self.phase: Optional[str] = None
         self.checking: Dict = {}
         self.retrying: Dict[str, Dict] = {}
+        # Files the engine uploads at once, and its chunk size for large files (MiB).
+        self.concurrency: Optional[int] = None
+        self.large_chunk_mib: Optional[int] = None
         self._lock = threading.Lock()
 
     def started(self, path: str, size: Optional[int] = None, parts: Optional[int] = None) -> None:
@@ -1049,6 +1052,8 @@ class JobActivity:
                 "offline_seconds": round(now - self.offline_since) if self.offline_since else 0,
                 "phase": self.phase,
                 "checking": dict(self.checking),
+                "concurrency": self.concurrency,
+                "large_chunk_mib": self.large_chunk_mib,
                 "files_done": self.files_done,
                 "failed": self.failed,
                 "in_flight": [
@@ -1163,6 +1168,12 @@ class EngineRunState:
         kind = event.get("event")
         if kind == "start":
             self.dry_run = bool(event.get("dry_run"))
+            if self.activity is not None and event.get("concurrency"):
+                self.activity.concurrency = int(event["concurrency"])
+        elif kind == "tuned":
+            if self.activity is not None:
+                self.activity.concurrency = int(event.get("concurrency") or 0) or self.activity.concurrency
+                self.activity.large_chunk_mib = int(event.get("large_chunk_mib") or 0) or None
         elif kind == "phase":
             if self.activity is not None:
                 self.activity.phase = event.get("phase")

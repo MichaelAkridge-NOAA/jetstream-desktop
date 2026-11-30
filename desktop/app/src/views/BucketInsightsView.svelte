@@ -9,10 +9,12 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import History from '@lucide/svelte/icons/history';
   import X from '@lucide/svelte/icons/x';
+  import Folder from '@lucide/svelte/icons/folder';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import BarList from '../components/BarList.svelte';
   import { app } from '../lib/state.svelte.js';
   import { bytes, count, duration, relativeTime } from '../lib/format.js';
-  import { bucketAccess, cancelBucketScan, isDesktop, startBucketScan } from '../lib/platform.js';
+  import { bucketAccess, cancelBucketScan, isDesktop, listFolder, startBucketScan } from '../lib/platform.js';
 
   const SAVED_KEY = 'jetstream.bucketScans';
   const MAX_SAVED = 20;
@@ -92,10 +94,45 @@
     }
   });
 
-  function submit() {
+  function parseLocation() {
     const clean = location.trim().replace(/^gs:\/\//, '').replace(/^\/+/, '');
     const [bucket, ...rest] = clean.split('/');
-    if (bucket) scan(bucket, rest.join('/'));
+    return { bucket, prefix: rest.join('/') };
+  }
+
+  function submit() {
+    const { bucket, prefix } = parseLocation();
+    if (bucket) scan(bucket, prefix);
+  }
+
+  /** Folder picker: { bucket, prefix, folders, token, loading, error } or null. */
+  let browsing = $state(null);
+  let crumbs = $derived(
+    browsing ? browsing.prefix.split('/').filter(Boolean).map((name, i, all) => ({ name, prefix: `${all.slice(0, i + 1).join('/')}/` })) : [],
+  );
+  const savedFor = (bucket, prefix) => saved.find((s) => sameLocation(s, { bucket, prefix }));
+
+  async function browse(bucket, prefix = '', more = false) {
+    prefix = prefix && !prefix.endsWith('/') ? `${prefix}/` : prefix;
+    location = gs(bucket, prefix);
+    const token = more ? browsing.token : null;
+    browsing = { bucket, prefix, folders: more ? browsing.folders : [], token: null, loading: true, error: '' };
+    try {
+      const page = await listFolder(bucket, prefix, token, true);
+      if (browsing?.bucket !== bucket || browsing.prefix !== prefix) return;
+      browsing.folders = [...browsing.folders, ...page.entries.filter((e) => e.is_folder)];
+      browsing.token = page.next_page_token;
+    } catch (err) {
+      browsing.error = String(err?.message || err);
+    } finally {
+      if (browsing?.bucket === bucket && browsing.prefix === prefix) browsing.loading = false;
+    }
+  }
+
+  function analyzeBrowsed(prefix) {
+    const { bucket } = browsing;
+    browsing = null;
+    scan(bucket, prefix);
   }
 
   async function scan(bucket, prefix = '') {
@@ -156,13 +193,49 @@
     <div class="card setup">
       <form class="locationbar" onsubmit={(e) => { e.preventDefault(); submit(); }}>
         <input class="input mono" bind:value={location} placeholder="gs://bucket/optional/folder/" aria-label="Bucket or folder to analyze" />
+        <button class="btn" type="button" disabled={scanning || !parseLocation().bucket} title="Pick a folder inside first" onclick={() => { const l = parseLocation(); browse(l.bucket, l.prefix); }}><Folder size={16} /> Browse</button>
         <button class="btn primary" type="submit" disabled={scanning || !location.trim()}><CloudCog size={16} /> Analyze</button>
       </form>
       {#if shortcuts.length}
         <div class="chips">
           {#each shortcuts as b (b)}
-            <button class="chip mono" disabled={scanning} onclick={() => scan(b)}>{b}</button>
+            <button class="chip mono" disabled={scanning} title="Browse its folders" onclick={() => browse(b)}>{b}</button>
           {/each}
+        </div>
+      {/if}
+      {#if browsing}
+        <div class="browser">
+          <div class="crumbs mono">
+            <button class="link" onclick={() => browse(browsing.bucket)}>{browsing.bucket}</button>
+            {#each crumbs as c (c.prefix)}
+              <ChevronRight size={13} />
+              <button class="link" onclick={() => browse(browsing.bucket, c.prefix)}>{c.name}</button>
+            {/each}
+            <span class="grow"></span>
+            <button class="btn ghost sm icon" aria-label="Close folder picker" onclick={() => (browsing = null)}><X size={14} /></button>
+            <button class="btn primary sm" disabled={scanning} onclick={() => analyzeBrowsed(browsing.prefix)}><CloudCog size={14} /> Analyze {crumbs.length ? crumbs[crumbs.length - 1].name : 'whole bucket'}</button>
+          </div>
+          {#if browsing.error}
+            <p class="bad">{browsing.error}</p>
+          {:else if !browsing.loading && !browsing.folders.length}
+            <p class="muted">No folders here.</p>
+          {:else}
+            <div class="folders">
+              {#each browsing.folders as f (f.path)}
+                {@const past = savedFor(browsing.bucket, f.path)}
+                <div class="folder-row">
+                  <button class="link name truncate" title="Open {f.name}" onclick={() => browse(browsing.bucket, f.path)}><Folder size={14} /> {f.name.replace(/\/$/, '')}</button>
+                  {#if past}<span class="muted" title="Last analyzed {relativeTime(past.at)}">{bytes(past.report.bytes)} · {relativeTime(past.at)}</span>{/if}
+                  <button class="btn ghost sm" disabled={scanning} onclick={() => analyzeBrowsed(f.path)}>Analyze</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#if browsing.loading}
+            <p class="muted">Loading folders…</p>
+          {:else if browsing.token}
+            <button class="btn ghost sm fit" onclick={() => browse(browsing.bucket, browsing.prefix, true)}>Show more</button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -586,5 +659,49 @@
   .callout.info {
     background: var(--accent-soft);
     color: var(--text-2);
+  }
+  .browser {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    color: var(--muted);
+  }
+  .grow {
+    flex: 1;
+  }
+  .folders {
+    display: flex;
+    flex-direction: column;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .folder-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 3px 0;
+    border-top: 1px solid var(--border);
+  }
+  .folder-row .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .folder-row .muted {
+    font-size: 12px;
+  }
+  .bad {
+    color: var(--danger);
+    margin: 0;
   }
 </style>

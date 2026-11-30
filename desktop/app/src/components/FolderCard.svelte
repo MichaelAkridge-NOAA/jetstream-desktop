@@ -1,6 +1,7 @@
 <script>
   import Folder from '@lucide/svelte/icons/folder';
   import Cloud from '@lucide/svelte/icons/cloud';
+  import Activity from '@lucide/svelte/icons/activity';
   import Play from '@lucide/svelte/icons/play';
   import Eye from '@lucide/svelte/icons/eye';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -367,6 +368,7 @@
         {/if}
       {/if}
       <button class="btn sm" onclick={cancel}><Square size={14} /> {group ? 'Cancel all' : 'Cancel'}</button>
+      <button class="btn ghost sm" title="Watch this sync live" onclick={() => app.openFlightDeck(current.job_id)}><Activity size={14} /> Live view</button>
       <button class="btn ghost sm" onclick={() => app.openJob(current.job_id)}>Details</button>
     {:else if previewReady}
       <button class="btn primary sm" disabled={busy} onclick={() => run(false)}><CloudUpload size={15} /> Upload now</button>

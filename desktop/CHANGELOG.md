@@ -4,6 +4,15 @@ The desktop app has its own version, separate from the `jetstream` Python packag
 Each release's notes come from its section here (`## 0.2.0`, ...). Notes written ahead for
 the next version are kept by the release bump; otherwise it adds them from commit subjects.
 
+## 0.2.7
+
+### Live view
+- **Watch a sync as it happens:** Live view (on a syncing folder's card, in a job's details, or "Watch the running sync" in Ctrl+K) fills the window with the upload speed over time, the time left, the peak speed, and every file as it reaches the cloud.
+- **Large files in flight** (JetStream engine): each one shows its size, how many parallel parts it's going up in, how long it's been going and any retries.
+- **Pauses and dropped connections** show as shaded stretches on the speed graph, with a banner while they last.
+- **A summary when it's done:** files and data uploaded, average and peak speed, then the receipt's check of every file against the cloud, with View receipt and Open in Cloud storage.
+- Split uploads carry on to the next subfolder by themselves.
+
 ## 0.2.6
 
 ### Bucket insights
@@ -12,16 +21,14 @@ the next version are kept by the release bump; otherwise it adds them from commi
 - **Bucket settings at a glance** as soon as you start: location, default class, Autoclass, versioning, soft delete and retention.
 - **Fast on big buckets:** several parts of the bucket are listed at once, results fill in while it scans, and Stop shows what's been counted so far.
 - **Past scans are remembered** on this computer, so you can open one again without rescanning.
+- **Pick a folder first:** browse into a bucket's folders (recent buckets open the picker) and analyze just the one you want; folders you've analyzed before show their size and when.
 - Analyze any folder from Cloud storage (toolbar or right-click), or from Ctrl+K.
+
+### Mapped in Explorer
+- **Unmap from the sidebar:** right-click a mapped bucket and choose Unmap. If saved files haven't uploaded yet, Settings opens to ask first.
 
 ### Build
 - The Map in Explorer test no longer runs on every build; uncomment it in the workflow when the mount code changes.
-
-## 0.2.6
-
-### Changes
-- Add parallel scans and saved insights
-- Add bucket insights and mapping controls
 
 ## 0.2.5
 

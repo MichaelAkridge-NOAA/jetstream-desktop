@@ -8,11 +8,13 @@
   import Copy from '@lucide/svelte/icons/copy';
   import FileText from '@lucide/svelte/icons/file-text';
   import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Activity from '@lucide/svelte/icons/activity';
   import StatusIcon from './StatusIcon.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import { app, ACTIVE, TERMINAL } from '../lib/state.svelte.js';
   import { api, pollActivity } from '../lib/api.js';
   import { basename, bytes, count, dateTime, duration } from '../lib/format.js';
+  import { phaseText as activityPhaseText } from '../lib/flightdeck.js';
   import { isDesktop, revealPath } from '../lib/platform.js';
 
   let { job } = $props();
@@ -34,18 +36,7 @@
   };
 
   let activity = $state(null);
-  /** What the engine is doing, for the parts of a sync that aren't uploading yet. */
-  let phaseText = $derived.by(() => {
-    const c = activity?.checking || {};
-    if (activity?.offline) return `Waiting for the internet connection (${duration(activity.offline_seconds || 0)} so far). Uploads continue on their own when it's back; nothing is lost.`;
-    if (activity?.phase === 'counting') return `Counting files: ${count(c.counted_files || 0)} found so far (${bytes(c.counted_bytes || 0)})…`;
-    if (activity?.phase === 'scanning') return 'Looking through the folder…';
-    if (activity?.phase === 'listing') return `Checking what's already in the cloud${c.listed_objects ? `: ${count(c.listed_objects)} objects listed` : ''}…`;
-    if (activity?.phase === 'uploading' && c.files_total && c.hashed_files < c.files_total) {
-      return `Reading files to check them: ${count(c.hashed_files)} of ${count(c.files_total)}`;
-    }
-    return '';
-  });
+  let phaseText = $derived(activityPhaseText(activity));
   let isRunning = $derived(job.status === 'running');
 
   // While running, poll which files are moving right now.
@@ -119,6 +110,9 @@
           {#if speed > 0 && !activity?.paused}· {bytes(speed)}/s{/if}
         </div>
         {#if phaseText}<div class="phase">{phaseText}</div>{/if}
+        {#if !isCloudOp}
+          <button class="btn sm live" onclick={() => app.openFlightDeck(job.job_id)}><Activity size={14} /> Live view</button>
+        {/if}
       </div>
     {/if}
 
@@ -260,6 +254,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .live {
+    align-self: flex-start;
   }
   .pct-row {
     display: flex;

@@ -319,6 +319,11 @@ def test_engine_jobs_can_be_paused_resumed_and_limited(tmp_path, monkeypatch):
     # The engine's progress events report whether it's paused.
     state = services.EngineRunState()
     state.activity = activity
+    state.handle('{"event":"start","concurrency":32,"dry_run":false}', None)
+    assert services.job_activity("job-e")["concurrency"] == 32
+    state.handle('{"event":"tuned","concurrency":64,"large_chunk_mib":64}', None)
+    snap = services.job_activity("job-e")
+    assert snap["concurrency"] == 64 and snap["large_chunk_mib"] == 64
     state.handle('{"event":"progress","files_done":1,"files_total":2,"bytes_done":5,"bytes_total":9,"paused":true}', None)
     assert services.job_activity("job-e")["paused"] is True
 

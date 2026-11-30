@@ -60,6 +60,9 @@
       { section: 'Go to', label: 'Settings', icon: Settings, run: go('settings') },
       { section: 'Actions', label: 'Add a folder…', icon: FolderPlus, run: async () => { const p = await pickFolder(); if (p) app.addFolder(p); } },
       { section: 'Actions', label: 'Add several folders…', icon: FolderPlus, run: () => app.addFolders() },
+      ...app.jobList
+        .filter((j) => j.status === 'running' && j.transfer_direction !== 'cloud_to_cloud')
+        .map((j) => ({ section: 'Actions', label: `Watch the running sync: ${app.presetForJob(j)?.name || j.source_path}`, icon: Activity, run: () => app.openFlightDeck(j.job_id), weight: 4 })),
       { section: 'Actions', label: 'Check all folders for changes', icon: RefreshCw, run: () => folderStatus.checkAll() },
       ...(folderStatus.pending.length
         ? [{ section: 'Actions', label: `Upload all new files (${folderStatus.pending.length} folders)`, icon: CloudUpload, run: async () => { for (const p of folderStatus.pending) await app.runPreset(p.preset, false, { quiet: true }); } }]

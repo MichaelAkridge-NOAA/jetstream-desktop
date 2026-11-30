@@ -13,6 +13,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import WhatsNewSheet from './components/WhatsNewSheet.svelte';
   import MapSheet from './components/MapSheet.svelte';
+  import FlightDeck from './components/FlightDeck.svelte';
   import { mounts } from './lib/mounts.svelte.js';
   import FoldersView from './views/FoldersView.svelte';
   import ActivityView from './views/ActivityView.svelte';
@@ -127,6 +128,11 @@
   {/if}
   {#if app.paletteOpen}
     <CommandPalette />
+  {/if}
+  {#if app.flightDeck}
+    {#key app.flightDeck}
+      <FlightDeck jobId={app.flightDeck} />
+    {/key}
   {/if}
   {#if app.receiptSheet}
     {#key app.receiptSheet}
