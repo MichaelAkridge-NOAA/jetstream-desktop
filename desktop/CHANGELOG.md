@@ -3,6 +3,11 @@
 The desktop app has its own version, separate from the `jetstream` Python package.
 Each release's notes come from its section here (`## 0.2.0`, ...).
 
+## 0.2.5
+
+### Changes
+- Add Explorer bucket mapping
+
 ## 0.2.4
 
 ### Changes
