@@ -4,15 +4,6 @@ The desktop app has its own version, separate from the `jetstream` Python packag
 Each release's notes come from its section here (`## 0.2.0`, ...). Notes written ahead for
 the next version are kept by the release bump; otherwise it adds them from commit subjects.
 
-## 0.2.7
-
-### Live view
-- **Watch a sync as it happens:** Live view (on a syncing folder's card, in a job's details, or "Watch the running sync" in Ctrl+K) fills the window with the upload speed over time, the time left, the peak speed, and every file as it reaches the cloud.
-- **Large files in flight** (JetStream engine): each one shows its size, how many parallel parts it's going up in, how long it's been going and any retries.
-- **Pauses and dropped connections** show as shaded stretches on the speed graph, with a banner while they last.
-- **A summary when it's done:** files and data uploaded, average and peak speed, then the receipt's check of every file against the cloud, with View receipt and Open in Cloud storage.
-- Split uploads carry on to the next subfolder by themselves.
-
 ## 0.2.6
 
 ### Bucket insights
