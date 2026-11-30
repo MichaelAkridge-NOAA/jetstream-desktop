@@ -1,7 +1,21 @@
 # JetStream Desktop changes
 
 The desktop app has its own version, separate from the `jetstream` Python package.
-Each release's notes come from its section here (`## 0.2.0`, ...).
+Each release's notes come from its section here (`## 0.2.0`, ...). Notes written ahead for
+the next version are kept by the release bump; otherwise it adds them from commit subjects.
+
+## 0.2.6
+
+### Bucket insights
+- **See what a bucket or cloud folder holds:** total size, objects and folders; storage classes, kinds of file and file types; the biggest folders (click one to analyze it on its own) and the largest objects. Nothing is changed.
+- **Cleanup ideas:** temporary and system files (with a shortcut to review them in Cloud cleanup), and Standard objects not replaced for a year that could be cheaper in a colder class.
+- **Bucket settings at a glance** as soon as you start: location, default class, Autoclass, versioning, soft delete and retention.
+- **Fast on big buckets:** several parts of the bucket are listed at once, results fill in while it scans, and Stop shows what's been counted so far.
+- **Past scans are remembered** on this computer, so you can open one again without rescanning.
+- Analyze any folder from Cloud storage (toolbar or right-click), or from Ctrl+K.
+
+### Build
+- The Map in Explorer test no longer runs on every build; uncomment it in the workflow when the mount code changes.
 
 ## 0.2.5
 

@@ -79,8 +79,7 @@ def test_generated_notes_are_added_without_replacing_existing_notes():
     updated = release_notes.add_version_notes(SAMPLE, "0.10.1", ["Fix update links", "Improve catalogs"])
     assert release_notes.notes_for(updated, "0.10.1") == "### Changes\n- Fix update links\n- Improve catalogs\n"
     assert release_notes.notes_for(updated, "0.10.0") == "- Ten\n"
-    with pytest.raises(ValueError):
-        release_notes.add_version_notes(updated, "0.10.1", ["Duplicate"])
+    assert release_notes.add_version_notes(updated, "0.10.1", ["Duplicate"]) == updated, "written notes are kept"
     with pytest.raises(ValueError):
         release_notes.add_version_notes(SAMPLE, "0.10.1", [])
 

@@ -39,7 +39,7 @@ def add_version_notes(text: str, version: str, subjects: list[str]) -> str:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError(f"Invalid desktop version: {version}")
     if re.search(rf"^##\s+v?{re.escape(version)}(?:\s|$)", text, re.MULTILINE):
-        raise ValueError(f"Notes for {version} already exist in CHANGELOG.md")
+        return text
     subjects = [subject.strip() for subject in subjects if subject.strip()]
     if not subjects:
         raise ValueError("No changes found for the new release")
