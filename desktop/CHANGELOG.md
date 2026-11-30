@@ -4,6 +4,13 @@ The desktop app has its own version, separate from the `jetstream` Python packag
 Each release's notes come from its section here (`## 0.2.0`, ...). Notes written ahead for
 the next version are kept by the release bump; otherwise it adds them from commit subjects.
 
+## 0.2.7
+
+### Changes
+- update changelog
+- Add parallel scans and saved insights
+- Add bucket insights and mapping controls
+
 ## 0.2.6
 
 ### Bucket insights
