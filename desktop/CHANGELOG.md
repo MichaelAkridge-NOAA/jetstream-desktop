@@ -17,6 +17,12 @@ the next version are kept by the release bump; otherwise it adds them from commi
 ### Build
 - The Map in Explorer test no longer runs on every build; uncomment it in the workflow when the mount code changes.
 
+## 0.2.6
+
+### Changes
+- Add parallel scans and saved insights
+- Add bucket insights and mapping controls
+
 ## 0.2.5
 
 ### Changes
