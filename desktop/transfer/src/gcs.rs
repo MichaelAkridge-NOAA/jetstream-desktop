@@ -693,12 +693,30 @@ impl GcsClient {
 
     /// One page (up to 1000) of all objects under `prefix`, recursively, with size details.
     pub async fn list_flat(&self, bucket: &str, prefix: &str, page_token: Option<&str>) -> Result<DirPage> {
+        self.list_flat_range(bucket, prefix, None, None, page_token).await
+    }
+
+    /// `list_flat` limited to names in [start, end), for listing one bucket in parallel ranges.
+    pub async fn list_flat_range(
+        &self,
+        bucket: &str,
+        prefix: &str,
+        start: Option<&str>,
+        end: Option<&str>,
+        page_token: Option<&str>,
+    ) -> Result<DirPage> {
         let mut url = format!(
             "{}/storage/v1/b/{}/o?prefix={}&maxResults=1000&fields=items(name,size,updated,storageClass,metadata),nextPageToken",
             self.base,
             encode(bucket),
             encode(prefix)
         );
+        if let Some(start) = start {
+            url.push_str(&format!("&startOffset={}", encode(start)));
+        }
+        if let Some(end) = end {
+            url.push_str(&format!("&endOffset={}", encode(end)));
+        }
         if let Some(token) = page_token {
             url.push_str(&format!("&pageToken={}", encode(token)));
         }

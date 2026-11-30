@@ -184,31 +184,71 @@ async fn hierarchical_namespace_renames_folders_in_one_operation() {
 }
 
 #[tokio::test]
-async fn bucket_insights_reads_every_page_and_stops_when_asked() {
+async fn bucket_insights_lists_ranges_in_parallel_and_counts_each_object_once() {
     use jetstream_transfer::bucket_insights::{scan_bucket, BucketScanProgress};
     use jetstream_transfer::scan::ScanOptions;
     use std::sync::atomic::Ordering;
 
+    const OBJECTS: &[(&str, u64)] = &[
+        ("d/a.jpg", 100),
+        ("d/b/c.mp4", 300),
+        ("d/b/x.tmp", 2),
+        ("d/c/1.txt", 10),
+        ("d/c/deep/2.txt", 20),
+        ("d/e/3.txt", 30),
+        ("d/z.bin", 5),
+        ("other/skip.txt", 1000),
+    ];
+    // Answers object listings as Cloud Storage does: prefix, delimiter, start/end offsets, and
+    // pages of two for flat listings.
     let (client, log) = mock(Arc::new(|_, target: &str| {
-        if target.contains("pageToken=p2") {
-            (200, r#"{"items":[{"name":"d/b/c.mp4","size":"300","storageClass":"COLDLINE","updated":"2026-01-01T00:00:00Z"}]}"#.into())
+        let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let param = |key: &str| {
+            query.split('&').find_map(|kv| kv.strip_prefix(&format!("{key}="))).map(|v| percent_encoding::percent_decode_str(v).decode_utf8_lossy().to_string())
+        };
+        let prefix = param("prefix").unwrap_or_default();
+        let (start, end) = (param("startOffset"), param("endOffset"));
+        let names = OBJECTS.iter().filter(|(n, _)| {
+            n.starts_with(&prefix) && start.as_deref().map_or(true, |s| *n >= s) && end.as_deref().map_or(true, |e| *n < e)
+        });
+        let item = |(n, s): &(&str, u64)| serde_json::json!({"name": n, "size": s.to_string(), "updated": "2026-01-01T00:00:00Z"});
+        let body = if param("delimiter").is_some() {
+            let mut prefixes: Vec<String> = Vec::new();
+            let mut items = Vec::new();
+            for o in names {
+                match o.0[prefix.len()..].split_once('/') {
+                    Some((dir, _)) => {
+                        let p = format!("{prefix}{dir}/");
+                        if !prefixes.contains(&p) {
+                            prefixes.push(p);
+                        }
+                    }
+                    None => items.push(item(o)),
+                }
+            }
+            serde_json::json!({"items": items, "prefixes": prefixes})
         } else {
-            (
-                200,
-                r#"{"items":[{"name":"d/a.jpg","size":"100","updated":"2026-01-01T00:00:00Z"},{"name":"d/b/x.tmp","size":"2"}],"nextPageToken":"p2"}"#
-                    .into(),
-            )
-        }
+            let all: Vec<_> = names.collect();
+            let from: usize = param("pageToken").and_then(|t| t.parse().ok()).unwrap_or(0);
+            let page: Vec<_> = all.iter().skip(from).take(2).map(|o| item(*o)).collect();
+            let mut body = serde_json::json!({"items": page});
+            if from + 2 < all.len() {
+                body["nextPageToken"] = serde_json::json!((from + 2).to_string());
+            }
+            body
+        };
+        (200, body.to_string())
     }))
     .await;
     let progress = BucketScanProgress::default();
     let report = scan_bucket(&client, "bk", "d", &ScanOptions::default(), &progress).await.unwrap();
-    assert_eq!((report.objects, report.bytes, report.folders), (3, 402, 1));
+    assert_eq!((report.objects, report.bytes, report.folders), (7, 467, 4));
     assert_eq!((report.junk.files, report.junk.bytes), (1, 2));
     assert_eq!(report.top_folders[0].name, "b");
-    assert_eq!(progress.objects.load(Ordering::Relaxed), 3);
+    assert_eq!(progress.objects.load(Ordering::Relaxed), 7);
     assert!(!report.cancelled);
-    assert!(log.lock().unwrap()[0].contains("prefix=d%2F"));
+    let ranged = log.lock().unwrap().iter().filter(|l| l.contains("startOffset=") || l.contains("endOffset=")).count();
+    assert!(ranged >= 2, "listed in several ranges");
 
     let stopped = BucketScanProgress::default();
     stopped.cancel.store(true, Ordering::Relaxed);

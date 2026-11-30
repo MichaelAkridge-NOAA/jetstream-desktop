@@ -99,6 +99,7 @@ fn is_junk(name_lower: &str, ext: &str) -> bool {
 }
 
 /// Keeps the N largest items seen.
+#[derive(Clone)]
 pub(crate) struct TopN {
     n: usize,
     heap: BinaryHeap<Reverse<FileItem>>,

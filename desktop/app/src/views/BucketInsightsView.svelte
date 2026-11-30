@@ -7,13 +7,19 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Snowflake from '@lucide/svelte/icons/snowflake';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import History from '@lucide/svelte/icons/history';
+  import X from '@lucide/svelte/icons/x';
   import BarList from '../components/BarList.svelte';
   import { app } from '../lib/state.svelte.js';
   import { bytes, count, duration, relativeTime } from '../lib/format.js';
   import { bucketAccess, cancelBucketScan, isDesktop, startBucketScan } from '../lib/platform.js';
 
+  const SAVED_KEY = 'jetstream.bucketScans';
+  const MAX_SAVED = 20;
+
   let location = $state('');
-  let report = $state(null);
+  let finished = $state(null);
+  let partial = $state(null);
   let settings = $state(null);
   let scanning = $state(false);
   let live = $state({ objects: 0, bytes: 0 });
@@ -22,6 +28,11 @@
   let target = $state(null);
   let startedAt = 0;
   let elapsed = $state(0);
+  /** When the report showing was made, if it was opened from past scans. */
+  let savedAt = $state(null);
+  let saved = $state(loadSaved());
+
+  let report = $derived(finished ?? (scanning ? partial : null));
 
   const gs = (bucket, prefix = '') => `gs://${bucket}/${prefix}`;
   const parentOf = (path) => path.replace(/[^/]*\/?$/, '');
@@ -30,11 +41,54 @@
   let shortcuts = $derived(app.prefs.recent_buckets?.length ? app.prefs.recent_buckets : []);
   let shareOf = (b) => (report?.bytes ? `${Math.round((b / report.bytes) * 100)}%` : '');
 
+  function loadSaved() {
+    try {
+      return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]') || [];
+    } catch {
+      return [];
+    }
+  }
+  function persist(list) {
+    saved = list;
+    try {
+      localStorage.setItem(SAVED_KEY, JSON.stringify(list));
+    } catch {
+      // Storage full: keep the list for this session only.
+    }
+  }
+  const sameLocation = (a, b) => a.bucket === b.bucket && a.prefix === b.prefix;
+  function rememberScan(r) {
+    const entry = { bucket: r.bucket, prefix: r.prefix, at: new Date().toISOString(), report: r };
+    persist([entry, ...saved.filter((s) => !sameLocation(s, r))].slice(0, MAX_SAVED));
+  }
+  function forget(entry) {
+    persist(saved.filter((s) => !sameLocation(s, entry)));
+  }
+
+  function loadSettings(bucket) {
+    if (settings?.name === bucket) return;
+    settings = null;
+    bucketAccess(bucket).then((s) => (settings = s)).catch(() => {});
+  }
+
+  function openSaved(entry) {
+    if (scanning) return;
+    location = gs(entry.bucket, entry.prefix);
+    target = { bucket: entry.bucket, prefix: entry.prefix };
+    loadSettings(entry.bucket);
+    error = '';
+    finished = entry.report;
+    savedAt = entry.at;
+  }
+
   $effect(() => {
     if (app.bucketScanRequest) {
       const { bucket, prefix } = app.bucketScanRequest;
       app.bucketScanRequest = null;
-      scan(bucket, prefix);
+      const p = prefix && !prefix.endsWith('/') ? `${prefix}/` : prefix;
+      const known = saved.find((s) => sameLocation(s, { bucket, prefix: p }));
+      if (known) openSaved(known);
+      else scan(bucket, p);
     }
   });
 
@@ -48,21 +102,24 @@
     if (scanning) return;
     prefix = prefix && !prefix.endsWith('/') ? `${prefix}/` : prefix;
     location = gs(bucket, prefix);
-    if (settings?.name !== bucket) {
-      settings = null;
-      bucketAccess(bucket).then((s) => (settings = s)).catch(() => {});
-    }
+    loadSettings(bucket);
     target = { bucket, prefix };
-    report = null;
+    finished = null;
+    partial = null;
+    savedAt = null;
     error = '';
     scanning = true;
     live = { objects: 0, bytes: 0 };
     startedAt = Date.now();
     const timer = setInterval(() => (elapsed = (Date.now() - startedAt) / 1000), 250);
-    const job = startBucketScan(bucket, prefix, (tick) => (live = tick));
+    const job = startBucketScan(bucket, prefix, (tick) => {
+      live = tick;
+      if (tick.partial) partial = tick.partial;
+    });
     scanId = job.scanId;
     try {
-      report = await job.done;
+      finished = await job.done;
+      rememberScan(finished);
       app.remember('recent_buckets', bucket);
     } catch (err) {
       error = String(err?.message || err);
@@ -70,6 +127,7 @@
       clearInterval(timer);
       scanning = false;
       scanId = null;
+      partial = null;
     }
   }
 
@@ -138,20 +196,26 @@
       <div class="card error">{error}</div>
     {/if}
 
-    {#if report && !scanning}
+    {#if report}
       <div class="report-head">
         <div class="min0">
           <h2 class="truncate mono">{gs(report.bucket, report.prefix)}</h2>
+          {#if savedAt}<span class="muted">Scanned {relativeTime(savedAt)}</span>{/if}
         </div>
         <div class="actions">
-          {#if report.prefix}
-            <button class="btn ghost sm" onclick={() => scan(report.bucket, parentOf(report.prefix))}><ArrowUp size={14} /> Up a level</button>
+          {#if !scanning}
+            <button class="btn ghost sm" onclick={() => { finished = null; savedAt = null; }}><History size={14} /> Past scans</button>
+            {#if report.prefix}
+              <button class="btn ghost sm" onclick={() => scan(report.bucket, parentOf(report.prefix))}><ArrowUp size={14} /> Up a level</button>
+            {/if}
           {/if}
           <button class="btn ghost sm" onclick={() => app.openCloud(report.bucket, report.prefix)}><Cloud size={14} /> Open in Cloud storage</button>
-          <button class="btn sm" onclick={() => scan(report.bucket, report.prefix)}><RefreshCw size={14} /> Scan again</button>
+          <button class="btn sm" class:primary={!!savedAt} disabled={scanning} onclick={() => scan(report.bucket, report.prefix)}><RefreshCw size={14} /> Scan again</button>
         </div>
       </div>
-      {#if report.cancelled}
+      {#if scanning}
+        <div class="callout info">Still scanning — these are the numbers so far.</div>
+      {:else if report.cancelled}
         <div class="callout">Stopped early — these numbers cover only part of this location.</div>
       {/if}
 
@@ -254,11 +318,29 @@
         </div>
       </div>
     {:else if !scanning && !error}
-      <div class="card empty">
-        <CloudCog size={30} />
-        <p>Enter a bucket or folder, or pick a recent bucket above.</p>
-        <p class="muted">Every object is listed once; large buckets can take a while. Stop any time to see what's been counted.</p>
-      </div>
+      {#if saved.length}
+        <div class="card panel">
+          <h3>Past scans</h3>
+          <p class="caption">Kept on this computer; open one to see it again without rescanning</p>
+          <div class="files">
+            {#each saved as entry (gs(entry.bucket, entry.prefix))}
+              <div class="file past">
+                <button class="link mono truncate start" title={gs(entry.bucket, entry.prefix)} onclick={() => openSaved(entry)}><bdi>{gs(entry.bucket, entry.prefix)}</bdi></button>
+                <span class="muted">{relativeTime(entry.at)}{entry.report.cancelled ? ' · partial' : ''}</span>
+                <span class="muted">{count(entry.report.objects)} objects</span>
+                <span class="size">{bytes(entry.report.bytes)}</span>
+                <button class="btn ghost sm icon" aria-label="Forget this scan" onclick={() => forget(entry)}><X size={14} /></button>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {:else}
+        <div class="card empty">
+          <CloudCog size={30} />
+          <p>Enter a bucket or folder, or pick a recent bucket above.</p>
+          <p class="muted">Every object is listed once; large buckets can take a while. Results fill in as it goes, and you can stop any time.</p>
+        </div>
+      {/if}
     {/if}
   {/if}
 </section>
@@ -489,5 +571,20 @@
   .size {
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+  .past {
+    grid-template-columns: 1fr 150px 120px 90px 32px;
+  }
+  .link {
+    border: none;
+    background: none;
+    padding: 0;
+    text-align: left;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .callout.info {
+    background: var(--accent-soft);
+    color: var(--text-2);
   }
 </style>

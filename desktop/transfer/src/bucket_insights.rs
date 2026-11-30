@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use regex::Regex;
@@ -22,6 +23,8 @@ pub struct BucketScanProgress {
     pub objects: AtomicU64,
     pub bytes: AtomicU64,
     pub cancel: AtomicBool,
+    /// The latest report of what's been counted so far (taken by whoever shows it).
+    pub partial: Mutex<Option<BucketScanReport>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -160,27 +163,27 @@ impl Tally {
         self.largest.push(item);
     }
 
-    pub fn finish(self, bucket: &str, elapsed_seconds: f64, cancelled: bool) -> BucketScanReport {
+    pub fn report(&self, bucket: &str, elapsed_seconds: f64, cancelled: bool) -> BucketScanReport {
         let mut top_folders: Vec<Bucket> = self
             .tops
-            .into_iter()
-            .map(|(name, (files, bytes))| Bucket { name: if name.is_empty() { "(files in this folder)".into() } else { name }, files, bytes })
+            .iter()
+            .map(|(name, &(files, bytes))| Bucket { name: if name.is_empty() { "(files in this folder)".into() } else { name.clone() }, files, bytes })
             .collect();
         top_folders.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
         top_folders.truncate(50);
         BucketScanReport {
             bucket: bucket.to_string(),
-            prefix: self.prefix,
+            prefix: self.prefix.clone(),
             objects: self.objects,
             folders: self.folders.len() as u64,
             bytes: self.bytes,
-            storage_classes: sorted_buckets(self.classes, 10),
-            categories: sorted_buckets(self.categories, 20),
-            extensions: sorted_buckets(self.extensions, 15),
+            storage_classes: sorted_buckets(self.classes.clone(), 10),
+            categories: sorted_buckets(self.categories.clone(), 20),
+            extensions: sorted_buckets(self.extensions.clone(), 15),
             top_folders,
-            largest_objects: self.largest.into_sorted(),
-            cold: FileGroup { files: self.cold.0, bytes: self.cold.1, examples: self.cold.2.into_sorted() },
-            junk: FileGroup { files: self.junk.0, bytes: self.junk.1, examples: self.junk.2.into_sorted() },
+            largest_objects: self.largest.clone().into_sorted(),
+            cold: FileGroup { files: self.cold.0, bytes: self.cold.1, examples: self.cold.2.clone().into_sorted() },
+            junk: FileGroup { files: self.junk.0, bytes: self.junk.1, examples: self.junk.2.clone().into_sorted() },
             oldest_updated: self.updated.0,
             newest_updated: self.updated.1,
             oldest_modified: self.modified.0,
@@ -191,7 +194,85 @@ impl Tally {
     }
 }
 
-/// Analyze every object under gs://bucket/prefix. Stopping returns what was counted so far.
+/// Ranges of the bucket listed at once.
+const PARALLEL: usize = 8;
+/// How often a partial report is published while scanning.
+const PARTIAL_EVERY: Duration = Duration::from_secs(1);
+
+/// Subfolder names directly under `prefix`, from up to `max_pages` delimiter listings.
+async fn subfolders(client: &GcsClient, bucket: &str, prefix: &str, max_pages: usize) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    let mut token: Option<String> = None;
+    for _ in 0..max_pages {
+        let page = client.list_dir(bucket, prefix, token.as_deref(), 1000, false).await?;
+        found.extend(page.prefixes);
+        match page.next_page_token {
+            Some(next) => token = Some(next),
+            None => break,
+        }
+    }
+    Ok(found)
+}
+
+/// Name ranges [start, end) that together cover everything under `prefix`, split at folder
+/// names (one or two levels down) so they can be listed at the same time.
+pub async fn split_ranges(client: &GcsClient, bucket: &str, prefix: &str) -> Result<Vec<(Option<String>, Option<String>)>> {
+    let mut names = subfolders(client, bucket, prefix, 3).await?;
+    if names.len() < PARALLEL * 4 {
+        let deeper = futures::future::try_join_all(names.iter().map(|n| subfolders(client, bucket, n, 1))).await?;
+        names.extend(deeper.into_iter().flatten());
+    }
+    names.sort();
+    names.dedup();
+    let parts = PARALLEL.min(names.len() + 1);
+    let mut cuts: Vec<String> = (1..parts).map(|i| names[i * names.len() / parts].clone()).collect();
+    cuts.dedup();
+    let mut ranges = Vec::with_capacity(cuts.len() + 1);
+    let mut start = None;
+    for cut in cuts {
+        ranges.push((start, Some(cut.clone())));
+        start = Some(cut);
+    }
+    ranges.push((start, None));
+    Ok(ranges)
+}
+
+struct Shared<'a> {
+    tally: Mutex<Tally>,
+    last_partial: Mutex<Instant>,
+    started: Instant,
+    bucket: &'a str,
+    progress: &'a BucketScanProgress,
+}
+
+async fn scan_range(client: &GcsClient, shared: &Shared<'_>, prefix: &str, start: Option<&str>, end: Option<&str>) -> Result<()> {
+    let mut token: Option<String> = None;
+    while !shared.progress.cancel.load(Ordering::Relaxed) {
+        let page = client.list_flat_range(shared.bucket, prefix, start, end, token.as_deref()).await?;
+        {
+            let mut tally = shared.tally.lock().unwrap();
+            for object in &page.objects {
+                tally.add(object);
+                shared.progress.objects.fetch_add(1, Ordering::Relaxed);
+                shared.progress.bytes.fetch_add(object.size, Ordering::Relaxed);
+            }
+            let mut last = shared.last_partial.lock().unwrap();
+            if last.elapsed() >= PARTIAL_EVERY {
+                *last = Instant::now();
+                let partial = tally.report(shared.bucket, shared.started.elapsed().as_secs_f64(), false);
+                *shared.progress.partial.lock().unwrap() = Some(partial);
+            }
+        }
+        match page.next_page_token {
+            Some(next) => token = Some(next),
+            None => break,
+        }
+    }
+    Ok(())
+}
+
+/// Analyze every object under gs://bucket/prefix, listing several name ranges at once.
+/// Stopping returns what was counted so far.
 pub async fn scan_bucket(
     client: &GcsClient,
     bucket: &str,
@@ -202,27 +283,20 @@ pub async fn scan_bucket(
     let started = Instant::now();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let patterns: Vec<String> = DEFAULT_PATTERNS.iter().map(|p| p.to_string()).collect();
-    let mut tally = Tally::new(prefix, compile(&patterns)?, opts, now);
-    let listed_prefix = tally.prefix.clone();
-    let mut token: Option<String> = None;
-    let mut cancelled = false;
-    loop {
-        if progress.cancel.load(Ordering::Relaxed) {
-            cancelled = true;
-            break;
-        }
-        let page = client.list_flat(bucket, &listed_prefix, token.as_deref()).await?;
-        for object in &page.objects {
-            tally.add(object);
-            progress.objects.fetch_add(1, Ordering::Relaxed);
-            progress.bytes.fetch_add(object.size, Ordering::Relaxed);
-        }
-        match page.next_page_token {
-            Some(next) => token = Some(next),
-            None => break,
-        }
-    }
-    Ok(tally.finish(bucket, started.elapsed().as_secs_f64(), cancelled))
+    let prefix = folder_prefix(prefix);
+    let ranges = split_ranges(client, bucket, &prefix).await?;
+    let shared = Shared {
+        tally: Mutex::new(Tally::new(&prefix, compile(&patterns)?, opts, now)),
+        last_partial: Mutex::new(Instant::now()),
+        started,
+        bucket,
+        progress,
+    };
+    futures::future::try_join_all(ranges.iter().map(|(start, end)| scan_range(client, &shared, &prefix, start.as_deref(), end.as_deref())))
+        .await?;
+    let cancelled = progress.cancel.load(Ordering::Relaxed);
+    let report = shared.tally.lock().unwrap().report(bucket, started.elapsed().as_secs_f64(), cancelled);
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -263,7 +337,7 @@ mod tests {
         ] {
             t.add(&o);
         }
-        let r = t.finish("bk", 1.23456, false);
+        let r = t.report("bk", 1.23456, false);
 
         assert_eq!(r.prefix, "proj/");
         assert_eq!((r.objects, r.bytes), (5, 10 + 1000 + 3000 + 5 + 5000));

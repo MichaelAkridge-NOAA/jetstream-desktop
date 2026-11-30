@@ -379,6 +379,8 @@ struct BucketScanTick {
     scan_id: String,
     objects: u64,
     bytes: u64,
+    /// Present about once a second: the report so far.
+    partial: Option<BucketScanReport>,
 }
 
 /// Analyze gs://bucket/prefix (read-only); emits "bucket-scan-progress" while running.
@@ -404,6 +406,7 @@ async fn scan_bucket(
                     scan_id: tick_id.clone(),
                     objects: tick_progress.objects.load(Ordering::Relaxed),
                     bytes: tick_progress.bytes.load(Ordering::Relaxed),
+                    partial: tick_progress.partial.lock().unwrap().take(),
                 },
             );
             std::thread::sleep(Duration::from_millis(250));
