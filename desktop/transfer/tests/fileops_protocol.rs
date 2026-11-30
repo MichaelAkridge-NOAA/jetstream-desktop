@@ -182,3 +182,36 @@ async fn hierarchical_namespace_renames_folders_in_one_operation() {
     assert!(log.iter().any(|l| l.starts_with("GET /storage/v1/b/bk/operations/op-1")));
     assert!(!log.iter().any(|l| l.contains("rewriteTo")));
 }
+
+#[tokio::test]
+async fn bucket_insights_reads_every_page_and_stops_when_asked() {
+    use jetstream_transfer::bucket_insights::{scan_bucket, BucketScanProgress};
+    use jetstream_transfer::scan::ScanOptions;
+    use std::sync::atomic::Ordering;
+
+    let (client, log) = mock(Arc::new(|_, target: &str| {
+        if target.contains("pageToken=p2") {
+            (200, r#"{"items":[{"name":"d/b/c.mp4","size":"300","storageClass":"COLDLINE","updated":"2026-01-01T00:00:00Z"}]}"#.into())
+        } else {
+            (
+                200,
+                r#"{"items":[{"name":"d/a.jpg","size":"100","updated":"2026-01-01T00:00:00Z"},{"name":"d/b/x.tmp","size":"2"}],"nextPageToken":"p2"}"#
+                    .into(),
+            )
+        }
+    }))
+    .await;
+    let progress = BucketScanProgress::default();
+    let report = scan_bucket(&client, "bk", "d", &ScanOptions::default(), &progress).await.unwrap();
+    assert_eq!((report.objects, report.bytes, report.folders), (3, 402, 1));
+    assert_eq!((report.junk.files, report.junk.bytes), (1, 2));
+    assert_eq!(report.top_folders[0].name, "b");
+    assert_eq!(progress.objects.load(Ordering::Relaxed), 3);
+    assert!(!report.cancelled);
+    assert!(log.lock().unwrap()[0].contains("prefix=d%2F"));
+
+    let stopped = BucketScanProgress::default();
+    stopped.cancel.store(true, Ordering::Relaxed);
+    let report = scan_bucket(&client, "bk", "d", &ScanOptions::default(), &stopped).await.unwrap();
+    assert!(report.cancelled && report.objects == 0);
+}

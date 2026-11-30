@@ -11,6 +11,7 @@
   import LibraryBig from '@lucide/svelte/icons/library-big';
   import Brush from '@lucide/svelte/icons/brush';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
+  import CloudCog from '@lucide/svelte/icons/cloud-cog';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import Settings from '@lucide/svelte/icons/settings';
   import Play from '@lucide/svelte/icons/play';
@@ -54,6 +55,7 @@
       { section: 'Go to', label: 'Catalogs', icon: LibraryBig, run: go('catalogs') },
       { section: 'Go to', label: 'Cloud cleanup', icon: Brush, run: go('audit') },
       { section: 'Go to', label: 'Folder insights', icon: FolderSearch, run: go('insights') },
+      { section: 'Go to', label: 'Bucket insights', icon: CloudCog, run: go('bucket-insights') },
       { section: 'Go to', label: 'Analytics', icon: ChartColumn, run: go('analytics') },
       { section: 'Go to', label: 'Settings', icon: Settings, run: go('settings') },
       { section: 'Actions', label: 'Add a folder…', icon: FolderPlus, run: async () => { const p = await pickFolder(); if (p) app.addFolder(p); } },
@@ -89,6 +91,10 @@
     if (mounts.supported && app.cloudLocation?.bucket) {
       const { bucket, prefix } = app.cloudLocation;
       list.push({ section: 'Mapped in Explorer', label: `Map gs://${bucket}/${prefix || ''} in Explorer…`, icon: HardDrive, run: () => mounts.ask(bucket, prefix || '') });
+    }
+    if (app.cloudLocation?.bucket) {
+      const { bucket, prefix } = app.cloudLocation;
+      list.push({ section: 'Actions', label: `Analyze gs://${bucket}/${prefix || ''}`, icon: CloudCog, run: () => app.analyzeBucket(bucket, prefix || '') });
     }
     for (const s of app.prefs.starred || []) list.push({ section: 'Starred', label: `Open gs://${s.bucket}/${s.prefix}`, icon: Cloud, run: () => app.openCloud(s.bucket, s.prefix) });
     for (const b of app.prefs.recent_buckets || []) list.push({ section: 'Buckets', label: `Open gs://${b}`, icon: Cloud, run: () => openCloud(b) });

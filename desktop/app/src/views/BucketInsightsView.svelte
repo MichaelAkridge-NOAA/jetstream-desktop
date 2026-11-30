@@ -1,0 +1,493 @@
+<script>
+  import CloudCog from '@lucide/svelte/icons/cloud-cog';
+  import Cloud from '@lucide/svelte/icons/cloud';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import Square from '@lucide/svelte/icons/square';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Snowflake from '@lucide/svelte/icons/snowflake';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import BarList from '../components/BarList.svelte';
+  import { app } from '../lib/state.svelte.js';
+  import { bytes, count, duration, relativeTime } from '../lib/format.js';
+  import { bucketAccess, cancelBucketScan, isDesktop, startBucketScan } from '../lib/platform.js';
+
+  let location = $state('');
+  let report = $state(null);
+  let settings = $state(null);
+  let scanning = $state(false);
+  let live = $state({ objects: 0, bytes: 0 });
+  let scanId = $state(null);
+  let error = $state('');
+  let target = $state(null);
+  let startedAt = 0;
+  let elapsed = $state(0);
+
+  const gs = (bucket, prefix = '') => `gs://${bucket}/${prefix}`;
+  const parentOf = (path) => path.replace(/[^/]*\/?$/, '');
+  const fromSecs = (s) => (s ? relativeTime(new Date(s * 1000).toISOString()) : '—');
+  const days = (s) => Math.round(s / 86_400);
+  let shortcuts = $derived(app.prefs.recent_buckets?.length ? app.prefs.recent_buckets : []);
+  let shareOf = (b) => (report?.bytes ? `${Math.round((b / report.bytes) * 100)}%` : '');
+
+  $effect(() => {
+    if (app.bucketScanRequest) {
+      const { bucket, prefix } = app.bucketScanRequest;
+      app.bucketScanRequest = null;
+      scan(bucket, prefix);
+    }
+  });
+
+  function submit() {
+    const clean = location.trim().replace(/^gs:\/\//, '').replace(/^\/+/, '');
+    const [bucket, ...rest] = clean.split('/');
+    if (bucket) scan(bucket, rest.join('/'));
+  }
+
+  async function scan(bucket, prefix = '') {
+    if (scanning) return;
+    prefix = prefix && !prefix.endsWith('/') ? `${prefix}/` : prefix;
+    location = gs(bucket, prefix);
+    if (settings?.name !== bucket) {
+      settings = null;
+      bucketAccess(bucket).then((s) => (settings = s)).catch(() => {});
+    }
+    target = { bucket, prefix };
+    report = null;
+    error = '';
+    scanning = true;
+    live = { objects: 0, bytes: 0 };
+    startedAt = Date.now();
+    const timer = setInterval(() => (elapsed = (Date.now() - startedAt) / 1000), 250);
+    const job = startBucketScan(bucket, prefix, (tick) => (live = tick));
+    scanId = job.scanId;
+    try {
+      report = await job.done;
+      app.remember('recent_buckets', bucket);
+    } catch (err) {
+      error = String(err?.message || err);
+    } finally {
+      clearInterval(timer);
+      scanning = false;
+      scanId = null;
+    }
+  }
+
+  function openObject(path) {
+    const full = report.prefix + path;
+    app.openCloud(report.bucket, parentOf(full));
+  }
+
+  function cleanup() {
+    app.auditPrefill = gs(report.bucket, report.prefix);
+    app.view = 'audit';
+  }
+</script>
+
+<section class="view">
+  <header class="view-head">
+    <div>
+      <h1>Bucket insights</h1>
+      <p class="sub">See what a bucket or cloud folder holds: size, storage classes, what's old and what's junk. Nothing is changed.</p>
+    </div>
+  </header>
+
+  {#if !isDesktop}
+    <div class="card notice">Bucket analysis runs in the JetStream desktop app.</div>
+  {:else}
+    <div class="card setup">
+      <form class="locationbar" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+        <input class="input mono" bind:value={location} placeholder="gs://bucket/optional/folder/" aria-label="Bucket or folder to analyze" />
+        <button class="btn primary" type="submit" disabled={scanning || !location.trim()}><CloudCog size={16} /> Analyze</button>
+      </form>
+      {#if shortcuts.length}
+        <div class="chips">
+          {#each shortcuts as b (b)}
+            <button class="chip mono" disabled={scanning} onclick={() => scan(b)}>{b}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
+    {#if settings && target && settings.name === target.bucket}
+      <div class="card settings">
+        {#if settings.known}
+          <span><b>Location</b> {settings.location || '—'}</span>
+          <span><b>Default class</b> {settings.storage_class || '—'}</span>
+          <span><b>Autoclass</b> {settings.autoclass ? 'On' : 'Off'}</span>
+          <span><b>Versioning</b> {settings.versioning ? 'On' : 'Off'}</span>
+          <span><b>Soft delete</b> {settings.soft_delete_seconds ? `${days(settings.soft_delete_seconds)} days` : 'Off'}</span>
+          <span><b>Retention</b> {settings.retention_seconds ? `${days(settings.retention_seconds)} days` : 'None'}</span>
+          {#if settings.hierarchical_namespace}<span><b>Hierarchical namespace</b> On</span>{/if}
+        {:else}
+          <span class="muted">Bucket settings are unknown — your role can list objects but not read the bucket's settings.</span>
+        {/if}
+      </div>
+    {/if}
+
+    {#if scanning}
+      <div class="card scanning">
+        <div class="spinner"></div>
+        <div class="scan-text">
+          <strong class="truncate">Analyzing {gs(target.bucket, target.prefix)}…</strong>
+          <span>{count(live.objects)} objects · {bytes(live.bytes)} · {duration(elapsed)}{elapsed > 2 ? ` · ${count(Math.round(live.objects / elapsed))}/s` : ''}</span>
+        </div>
+        <button class="btn sm" onclick={() => cancelBucketScan(scanId)} title="Stop and show what's been counted so far"><Square size={13} /> Stop</button>
+      </div>
+    {:else if error}
+      <div class="card error">{error}</div>
+    {/if}
+
+    {#if report && !scanning}
+      <div class="report-head">
+        <div class="min0">
+          <h2 class="truncate mono">{gs(report.bucket, report.prefix)}</h2>
+        </div>
+        <div class="actions">
+          {#if report.prefix}
+            <button class="btn ghost sm" onclick={() => scan(report.bucket, parentOf(report.prefix))}><ArrowUp size={14} /> Up a level</button>
+          {/if}
+          <button class="btn ghost sm" onclick={() => app.openCloud(report.bucket, report.prefix)}><Cloud size={14} /> Open in Cloud storage</button>
+          <button class="btn sm" onclick={() => scan(report.bucket, report.prefix)}><RefreshCw size={14} /> Scan again</button>
+        </div>
+      </div>
+      {#if report.cancelled}
+        <div class="callout">Stopped early — these numbers cover only part of this location.</div>
+      {/if}
+
+      <div class="tiles">
+        <div class="card tile hero">
+          <span class="label">Total size</span>
+          <span class="value">{bytes(report.bytes)}</span>
+        </div>
+        <div class="card tile">
+          <span class="label">Objects</span>
+          <span class="value">{count(report.objects)}</span>
+        </div>
+        <div class="card tile">
+          <span class="label">Folders</span>
+          <span class="value">{count(report.folders)}</span>
+        </div>
+        <div class="card tile">
+          <span class="label">Last upload</span>
+          <span class="value small">{fromSecs(report.newest_updated)}</span>
+        </div>
+        <div class="card tile">
+          <span class="label">Scan time</span>
+          <span class="value small">{duration(report.elapsed_seconds) === '0s' ? '<1s' : duration(report.elapsed_seconds)}</span>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card panel">
+          <h3>Storage classes</h3>
+          <p class="caption">Share of total size by storage class</p>
+          <BarList items={report.storage_classes} format={bytes} detail={(c) => `${count(c.files)} objects · ${shareOf(c.bytes)}`} />
+        </div>
+
+        <div class="card panel">
+          <h3>What's in it</h3>
+          <p class="caption">Share of total size by kind of file</p>
+          <BarList items={report.categories} format={bytes} detail={(c) => `${count(c.files)} objects · ${shareOf(c.bytes)}`} />
+        </div>
+
+        <div class="card panel">
+          <h3>Biggest folders</h3>
+          <p class="caption">Click one to analyze it on its own</p>
+          <BarList
+            items={report.top_folders.slice(0, 10)}
+            format={bytes}
+            detail={(f) => `${count(f.files)} objects · ${shareOf(f.bytes)}`}
+            onselect={(f) => f.name !== '(files in this folder)' && scan(report.bucket, `${report.prefix}${f.name}/`)}
+          />
+        </div>
+
+        <div class="card panel">
+          <h3>File types</h3>
+          <p class="caption">Largest by total size</p>
+          <BarList items={report.extensions.slice(0, 10)} format={bytes} detail={(e) => `${count(e.files)} objects`} />
+        </div>
+
+        <div class="card panel wide">
+          <h3>Cleanup ideas</h3>
+          <p class="caption">
+            Suggestions only — review before changing anything.
+            {#if report.oldest_updated}Uploads range from {fromSecs(report.oldest_updated)} to {fromSecs(report.newest_updated)}.{/if}
+          </p>
+          <div class="idea">
+            <div class="idea-icon"><Trash2 size={17} /></div>
+            <div class="min0">
+              <strong>{count(report.junk.files)} temporary or system file{report.junk.files === 1 ? '' : 's'} · {bytes(report.junk.bytes)}</strong>
+              <span class="muted">Thumbs.db, .DS_Store, unfinished uploads and similar.</span>
+              {#each report.junk.examples.slice(0, 3) as f (f.path)}
+                <span class="mono example truncate start"><bdi>{f.path}</bdi></span>
+              {/each}
+              {#if report.junk.files}
+                <button class="btn sm fit" onclick={cleanup}><Trash2 size={13} /> Review in Cloud cleanup…</button>
+              {/if}
+            </div>
+          </div>
+          <div class="idea">
+            <div class="idea-icon"><Snowflake size={17} /></div>
+            <div class="min0">
+              <strong>{count(report.cold.files)} Standard object{report.cold.files === 1 ? '' : 's'} not replaced for a year · {bytes(report.cold.bytes)}</strong>
+              <span class="muted">Cheaper in Nearline, Coldline or Archive if rarely read. Cloud Storage doesn't record reads, so this goes by upload date.</span>
+              {#each report.cold.examples.slice(0, 3) as f (f.path)}
+                <span class="mono example truncate start"><bdi>{f.path} · {bytes(f.bytes)}</bdi></span>
+              {/each}
+            </div>
+          </div>
+        </div>
+
+        <div class="card panel wide">
+          <h3>Largest objects</h3>
+          <div class="files">
+            {#each report.largest_objects.slice(0, 15) as f (f.path)}
+              <div class="file">
+                <span class="mono truncate start" title={f.path}><bdi>{f.path}</bdi></span>
+                <span class="muted">{fromSecs(f.modified)}</span>
+                <span class="size">{bytes(f.bytes)}</span>
+                <button class="btn ghost sm icon" aria-label="Show in Cloud storage" onclick={() => openObject(f.path)}><FolderOpen size={14} /></button>
+              </div>
+            {/each}
+          </div>
+        </div>
+      </div>
+    {:else if !scanning && !error}
+      <div class="card empty">
+        <CloudCog size={30} />
+        <p>Enter a bucket or folder, or pick a recent bucket above.</p>
+        <p class="muted">Every object is listed once; large buckets can take a while. Stop any time to see what's been counted.</p>
+      </div>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .view {
+    padding: 28px 32px 40px;
+    max-width: 1280px;
+  }
+  .view-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  h2 {
+    font-size: 17px;
+  }
+  h3 {
+    font-size: 14.5px;
+  }
+  .sub {
+    margin: 4px 0 0;
+    color: var(--muted);
+  }
+  .muted,
+  .caption {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .caption {
+    margin: 2px 0 10px;
+  }
+  .min0 {
+    min-width: 0;
+  }
+  .notice,
+  .empty {
+    padding: 40px;
+    color: var(--muted);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .empty p {
+    margin: 0;
+  }
+  .setup {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .locationbar {
+    display: flex;
+    gap: 8px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 12px;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .settings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    font-size: 13px;
+  }
+  .settings b {
+    color: var(--muted);
+    font-weight: 600;
+    margin-right: 4px;
+  }
+  .error {
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    color: var(--danger);
+    background: var(--danger-soft);
+  }
+  .scanning {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+  }
+  .scan-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .scan-text span {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .spinner {
+    width: 26px;
+    height: 26px;
+    border: 3px solid var(--border-strong);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  .report-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .callout {
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: 1.4fr repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .tile {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .label {
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .value {
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .hero .value {
+    font-size: 30px;
+  }
+  .value.small {
+    font-size: 17px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .panel {
+    padding: 16px 18px;
+    min-width: 0;
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
+  .idea {
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .idea:first-of-type {
+    border-top: none;
+  }
+  .idea > div:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .idea-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .example {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .fit {
+    align-self: flex-start;
+    margin-top: 4px;
+  }
+  .files {
+    display: flex;
+    flex-direction: column;
+  }
+  .file {
+    display: grid;
+    grid-template-columns: 1fr 110px 90px 32px;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 0;
+    border-top: 1px solid var(--border);
+  }
+  .size {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

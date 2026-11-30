@@ -5,6 +5,7 @@
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Cloud from '@lucide/svelte/icons/cloud';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
+  import CloudCog from '@lucide/svelte/icons/cloud-cog';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import Brush from '@lucide/svelte/icons/brush';
   import LibraryBig from '@lucide/svelte/icons/library-big';
@@ -14,8 +15,13 @@
   import Star from '@lucide/svelte/icons/star';
   import CloudUpload from '@lucide/svelte/icons/cloud-upload';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import HardDrive from '@lucide/svelte/icons/hard-drive';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import Eraser from '@lucide/svelte/icons/eraser';
+  import { tick } from 'svelte';
+  import ContextMenu from './ContextMenu.svelte';
   import { app } from '../lib/state.svelte.js';
-  import { mounts } from '../lib/mounts.svelte.js';
+  import { mappingSummary, mounts } from '../lib/mounts.svelte.js';
   import { openUrl } from '../lib/platform.js';
 
   const groups = [
@@ -38,6 +44,7 @@
       title: 'Insights',
       items: [
         { id: 'insights', label: 'Folder insights', icon: FolderSearch },
+        { id: 'bucket-insights', label: 'Bucket insights', icon: CloudCog },
         { id: 'analytics', label: 'Analytics', icon: ChartColumn },
       ],
     },
@@ -56,6 +63,29 @@
   let authState = $derived(
     !auth ? 'unknown' : auth.gcloud_account && auth.adc_available ? 'ok' : auth.signed_in ? 'partial' : 'none',
   );
+
+  let menu = $state(null);
+
+  async function manageMappings() {
+    app.view = 'settings';
+    await tick();
+    document.getElementById('mapped-in-explorer')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  function mappingMenu(e, m) {
+    e.preventDefault();
+    menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: 'Open in Explorer', icon: FolderOpen, disabled: !m.status?.connected, run: () => mounts.open(m.id) },
+        { label: 'Browse in JetStream', icon: Cloud, run: () => app.openCloud(m.bucket, m.prefix) },
+        { label: 'Free up space', icon: Eraser, disabled: !m.status?.connected, run: () => mounts.freeUpSpace(m.id) },
+        'separator',
+        { label: 'Manage…', icon: Settings, run: manageMappings },
+      ],
+    };
+  }
 </script>
 
 <aside>
@@ -95,6 +125,20 @@
                 <span class="truncate">{place.prefix ? place.prefix.replace(/\/$/, '').split('/').pop() : place.bucket}</span>
               </button>
             {/each}
+            {#each mounts.mappings as m (m.id)}
+              {@const summary = mappingSummary(m)}
+              <button
+                class="nav-item starred mapping"
+                title="{m.name}{m.drive_letter ? ` (${m.drive_letter}:)` : ''}: {summary.text}. Click to open in Explorer; right-click for more."
+                onclick={() => (m.status?.connected ? mounts.open(m.id) : manageMappings())}
+                oncontextmenu={(e) => mappingMenu(e, m)}
+              >
+                <HardDrive size={13} />
+                <span class="truncate">{m.name}</span>
+                {#if m.drive_letter}<span class="letter">{m.drive_letter}:</span>{/if}
+                {#if summary.tone !== 'good'}<span class="tone {summary.tone}" aria-label={summary.text}></span>{/if}
+              </button>
+            {/each}
           {/if}
         {/each}
       </div>
@@ -112,12 +156,12 @@
       </div>
     {/if}
     {#if mounts.pendingUploads}
-      <button class="mapped" onclick={() => (app.view = 'settings')} title="Files saved in mapped folders that haven't reached the cloud yet. If JetStream is closed first, they stay on this computer and upload the next time it starts.">
+      <button class="mapped" onclick={manageMappings} title="Files saved in mapped folders that haven't reached the cloud yet. If JetStream is closed first, they stay on this computer and upload the next time it starts.">
         <CloudUpload size={16} />
         <span>Uploading {mounts.pendingUploads.toLocaleString()} {mounts.pendingUploads === 1 ? 'file' : 'files'} from mapped folders…</span>
       </button>
     {:else if mounts.troubled}
-      <button class="mapped problem" onclick={() => (app.view = 'settings')} title={mounts.troubled.status.problem}>
+      <button class="mapped problem" onclick={manageMappings} title={mounts.troubled.status.problem}>
         <TriangleAlert size={16} />
         <span class="truncate">{mounts.troubled.name}: {mounts.troubled.status.problem}</span>
       </button>
@@ -141,7 +185,36 @@
   </div>
 </aside>
 
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+{/if}
+
 <style>
+  .nav-item.mapping :global(svg) {
+    color: inherit;
+  }
+  .mapping .letter {
+    margin-left: auto;
+    font-size: 11px;
+    opacity: 0.7;
+  }
+  .mapping .tone {
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.6;
+  }
+  .mapping .tone.busy {
+    background: var(--accent);
+    opacity: 1;
+  }
+  .mapping .tone.warn,
+  .mapping .tone.bad {
+    background: var(--danger);
+    opacity: 1;
+  }
   .nav-item.starred {
     padding-left: 34px;
     font-size: 12.5px;

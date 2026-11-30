@@ -138,7 +138,7 @@
           {#each mounts.info.free_letters || [] as l (l)}<option value={l}>{l}:</option>{/each}
         </select>
       </label>
-      <span class="hint">For programs that want a drive letter. It’s the same folder, so it uses the same space.</span>
+      <span class="hint">For programs that want a drive letter. It’s the same folder, so it uses the same space. Windows names the drive after the disk it’s on (e.g. “Windows (U:)”); the named folder is in Explorer’s sidebar.</span>
     </div>
 
     <label class="check"><input type="checkbox" bind:checked={openNow} disabled={saving} /> Open it in Explorer when it’s ready</label>

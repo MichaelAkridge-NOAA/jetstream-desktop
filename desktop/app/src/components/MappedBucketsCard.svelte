@@ -38,7 +38,7 @@
   }
 </script>
 
-<div class="card panel">
+<div class="card panel" id="mapped-in-explorer">
   <div class="head">
     <div>
       <h2>Mapped in Explorer</h2>

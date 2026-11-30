@@ -20,6 +20,7 @@
   import MoreView from './views/MoreView.svelte';
   import CloudView from './views/CloudView.svelte';
   import InsightsView from './views/InsightsView.svelte';
+  import BucketInsightsView from './views/BucketInsightsView.svelte';
   import AnalyticsView from './views/AnalyticsView.svelte';
   import AuditView from './views/AuditView.svelte';
   import CatalogView from './views/CatalogView.svelte';
@@ -97,6 +98,8 @@
         <CatalogView />
       {:else if app.view === 'insights'}
         <InsightsView />
+      {:else if app.view === 'bucket-insights'}
+        <BucketInsightsView />
       {:else if app.view === 'analytics'}
         <AnalyticsView />
       {:else if app.view === 'settings'}

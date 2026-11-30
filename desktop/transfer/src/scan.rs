@@ -99,16 +99,16 @@ fn is_junk(name_lower: &str, ext: &str) -> bool {
 }
 
 /// Keeps the N largest items seen.
-struct TopN {
+pub(crate) struct TopN {
     n: usize,
     heap: BinaryHeap<Reverse<FileItem>>,
 }
 
 impl TopN {
-    fn new(n: usize) -> Self {
+    pub(crate) fn new(n: usize) -> Self {
         Self { n, heap: BinaryHeap::new() }
     }
-    fn push(&mut self, item: FileItem) {
+    pub(crate) fn push(&mut self, item: FileItem) {
         if self.heap.len() < self.n {
             self.heap.push(Reverse(item));
         } else if let Some(Reverse(smallest)) = self.heap.peek() {
@@ -123,7 +123,7 @@ impl TopN {
             self.push(item);
         }
     }
-    fn into_sorted(self) -> Vec<FileItem> {
+    pub(crate) fn into_sorted(self) -> Vec<FileItem> {
         let mut items: Vec<_> = self.heap.into_iter().map(|Reverse(i)| i).collect();
         items.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
         items
@@ -262,7 +262,7 @@ fn visit(p: &mut Partial, item: Item, opts: &ScanOptions, archive_cutoff: u64, p
     p.largest.push(item);
 }
 
-fn sorted_buckets<K: ToString>(map: HashMap<K, (u64, u64)>, limit: usize) -> Vec<Bucket> {
+pub(crate) fn sorted_buckets<K: ToString>(map: HashMap<K, (u64, u64)>, limit: usize) -> Vec<Bucket> {
     let mut items: Vec<Bucket> = map
         .into_iter()
         .map(|(name, (files, bytes))| Bucket { name: name.to_string(), files, bytes })

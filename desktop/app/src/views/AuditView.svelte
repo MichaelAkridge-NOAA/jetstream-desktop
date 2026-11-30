@@ -50,6 +50,13 @@
     api.auditDefaults().then((d) => (defaults = d)).catch(() => {});
   });
 
+  $effect(() => {
+    if (app.auditPrefill) {
+      location = app.auditPrefill;
+      app.auditPrefill = null;
+    }
+  });
+
   let active = $derived(patterns.filter((p) => enabled[p]));
   let shortcuts = $derived(app.prefs.recent_buckets?.length ? app.prefs.recent_buckets : []);
   let shown = $derived(

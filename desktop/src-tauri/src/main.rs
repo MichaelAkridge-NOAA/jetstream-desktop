@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use jetstream_transfer::audit::{self, AuditProgress, AuditReport};
 use jetstream_transfer::auth::TokenProvider;
 use jetstream_transfer::browse::{self, FolderTotals, Listing};
+use jetstream_transfer::bucket_insights::{self, BucketScanProgress, BucketScanReport};
 use jetstream_transfer::compare::{self, CompareReport};
 use jetstream_transfer::catalog;
 use jetstream_transfer::details;
@@ -191,6 +192,7 @@ struct Core {
     client: Mutex<Option<GcsClient>>,
     scans: Mutex<HashMap<String, Arc<ScanProgress>>>,
     audits: Mutex<HashMap<String, Arc<AuditProgress>>>,
+    bucket_scans: Mutex<HashMap<String, Arc<BucketScanProgress>>>,
     /// Planned (not yet run) file operations, by operation id.
     plans: Mutex<HashMap<String, (Plan, bool)>>,
     /// Planned "Fix file details" runs, by operation id.
@@ -368,6 +370,58 @@ async fn audit_bucket(
 #[tauri::command]
 fn cancel_audit(core: tauri::State<'_, Core>, audit_id: String) {
     if let Some(progress) = core.audits.lock().unwrap().get(&audit_id) {
+        progress.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct BucketScanTick {
+    scan_id: String,
+    objects: u64,
+    bytes: u64,
+}
+
+/// Analyze gs://bucket/prefix (read-only); emits "bucket-scan-progress" while running.
+#[tauri::command]
+async fn scan_bucket(
+    app: AppHandle,
+    core: tauri::State<'_, Core>,
+    bucket: String,
+    prefix: String,
+    scan_id: String,
+) -> Result<BucketScanReport, String> {
+    let client = core.client()?;
+    let progress = Arc::new(BucketScanProgress::default());
+    core.bucket_scans.lock().unwrap().insert(scan_id.clone(), progress.clone());
+
+    let done = Arc::new(AtomicBool::new(false));
+    let (tick_app, tick_progress, tick_done, tick_id) = (app.clone(), progress.clone(), done.clone(), scan_id.clone());
+    std::thread::spawn(move || {
+        while !tick_done.load(Ordering::Relaxed) {
+            let _ = tick_app.emit(
+                "bucket-scan-progress",
+                BucketScanTick {
+                    scan_id: tick_id.clone(),
+                    objects: tick_progress.objects.load(Ordering::Relaxed),
+                    bytes: tick_progress.bytes.load(Ordering::Relaxed),
+                },
+            );
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
+
+    let result = bucket_insights::scan_bucket(&client, bucket.trim(), &prefix, &ScanOptions::default(), &progress).await;
+    done.store(true, Ordering::Relaxed);
+    core.bucket_scans.lock().unwrap().remove(&scan_id);
+    result.map_err(|e| {
+        core.reset_client();
+        format!("{e:#}")
+    })
+}
+
+#[tauri::command]
+fn cancel_bucket_scan(core: tauri::State<'_, Core>, scan_id: String) {
+    if let Some(progress) = core.bucket_scans.lock().unwrap().get(&scan_id) {
         progress.cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -1340,6 +1394,8 @@ fn main() {
             default_junk_patterns,
             audit_bucket,
             cancel_audit,
+            scan_bucket,
+            cancel_bucket_scan,
             bucket_access,
             plan_cloud_op,
             run_cloud_op,

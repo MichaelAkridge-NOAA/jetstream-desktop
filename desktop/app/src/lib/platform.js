@@ -165,6 +165,27 @@ export async function cancelAudit(auditId) {
   if (isDesktop && auditId) await invoke('cancel_audit', { auditId });
 }
 
+/** Analyze gs://bucket/prefix; onProgress({objects, bytes}). Cancel with cancelBucketScan(scanId). */
+export function startBucketScan(bucket, prefix, onProgress) {
+  if (!isDesktop) return { scanId: null, done: Promise.reject(desktopOnly()) };
+  const scanId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const done = (async () => {
+    const unlisten = await listen('bucket-scan-progress', (event) => {
+      if (event.payload.scan_id === scanId) onProgress?.(event.payload);
+    });
+    try {
+      return await invoke('scan_bucket', { bucket, prefix, scanId });
+    } finally {
+      unlisten();
+    }
+  })();
+  return { scanId, done };
+}
+
+export async function cancelBucketScan(scanId) {
+  if (isDesktop && scanId) await invoke('cancel_bucket_scan', { scanId });
+}
+
 // ----- Cloud file manager (Rust core) ------------------------------------------------------
 
 export const newOpId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;

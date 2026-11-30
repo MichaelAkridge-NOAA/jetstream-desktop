@@ -126,6 +126,22 @@ impl Shared {
         let _ = self.changed.lock().unwrap().send(path);
     }
 
+    /// Made or changed here and not in the cloud yet. Browsing also reports changes (new
+    /// placeholders, downloads), which are already in sync and aren't uploads.
+    fn needs_upload(&self, path: &Path) -> bool {
+        if self.mapping.read_only || path.file_name().map(|n| is_temporary(&n.to_string_lossy())).unwrap_or(true) {
+            return false;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+        if meta.file_type().is_symlink() {
+            return false;
+        }
+        match placeholder_info(path) {
+            Some(info) => !meta.is_dir() && !info.is_in_sync(),
+            None => true,
+        }
+    }
+
     fn from_this_app(request: &Request) -> bool {
         request.process().map(|p| p.id()) == Some(std::process::id())
     }
@@ -584,13 +600,17 @@ fn upload_worker(shared: Arc<Shared>, rx: mpsc::Receiver<PathBuf>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(path) => {
-                due.insert(path, Instant::now() + QUIET);
+                if shared.needs_upload(&path) {
+                    due.insert(path, Instant::now() + QUIET);
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
         while let Ok(path) = rx.try_recv() {
-            due.insert(path, Instant::now() + QUIET);
+            if shared.needs_upload(&path) {
+                due.insert(path, Instant::now() + QUIET);
+            }
         }
         let ready: Vec<PathBuf> = due.iter().filter(|(_, at)| **at <= Instant::now()).map(|(p, _)| p.clone()).collect();
         for path in ready {
@@ -704,11 +724,8 @@ impl Manager {
                 })?;
         }
         if let Some(letter) = mapping.drive_letter {
-            match map_drive(letter, &mapping.path) {
-                Ok(()) => {
-                    let _ = set_drive_label(letter, Some(&format!("JetStream – {}", mapping.name)));
-                }
-                Err(e) => shared.event("problem", None, format!("Couldn't show it as drive {letter}: ({e})")),
+            if let Err(e) = map_drive(letter, &mapping.path) {
+                shared.event("problem", None, format!("Couldn't show it as drive {letter}: ({e})"));
             }
         }
         self.mounts.lock().unwrap().insert(mapping.id.clone(), Mounted { shared, poke, connection: Some(connection) });
@@ -721,7 +738,6 @@ impl Manager {
         if let Some(mounted) = self.mounts.lock().unwrap().remove(id) {
             if let Some(letter) = mounted.shared.mapping.drive_letter {
                 let _ = unmap_drive(letter, &mounted.shared.mapping.path);
-                let _ = set_drive_label(letter, None);
             }
         }
     }
@@ -838,30 +854,6 @@ pub fn unmap_drive(letter: char, path: &Path) -> Result<()> {
     let device = wide(&format!("{}:", letter.to_ascii_uppercase()));
     let target = wide(&path.display().to_string());
     unsafe { DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, PCWSTR(device.as_ptr()), PCWSTR(target.as_ptr())) }?;
-    Ok(())
-}
-
-/// Explorer's per-user name for drive `letter` (otherwise it shows the label of the drive the
-/// folder is on, such as "Windows"); None removes it.
-pub fn set_drive_label(letter: char, label: Option<&str>) -> Result<()> {
-    use ::windows::core::PCWSTR;
-    use ::windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
-    let letter = letter.to_ascii_uppercase();
-    if !letter.is_ascii_uppercase() {
-        bail!("not a drive letter");
-    }
-    let key = wide(&format!("Software\\Classes\\Applications\\Explorer.exe\\Drives\\{letter}"));
-    match label {
-        Some(label) => {
-            let subkey = wide(&format!("Software\\Classes\\Applications\\Explorer.exe\\Drives\\{letter}\\DefaultLabel"));
-            let value = wide(label);
-            let bytes = (value.len() * 2) as u32;
-            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), PCWSTR::null(), REG_SZ.0, Some(value.as_ptr().cast()), bytes) }.ok()?;
-        }
-        None => {
-            let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr())) };
-        }
-    }
     Ok(())
 }
 

@@ -19,6 +19,7 @@
   import History from '@lucide/svelte/icons/history';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Sigma from '@lucide/svelte/icons/sigma';
+  import CloudCog from '@lucide/svelte/icons/cloud-cog';
   import Cloud from '@lucide/svelte/icons/cloud';
   import Lock from '@lucide/svelte/icons/lock';
   import X from '@lucide/svelte/icons/x';
@@ -327,6 +328,7 @@
       { label: 'Move or copy to…', icon: ArrowRightLeft, disabled: !can('storage.objects.get'), run: () => (fileOp = { kind: 'transfer', paths: selectedPaths() }) },
       ...(one?.is_folder ? [{ label: 'Sync to… (gcloud rsync)', icon: FolderSync, run: () => (syncDialog = itemFor(one)) }] : []),
       ...(one?.is_folder ? [{ label: 'Total size', icon: Sigma, run: () => computeTotals(one.path) }] : []),
+      ...(one?.is_folder ? [{ label: 'Analyze this folder', icon: CloudCog, run: () => app.analyzeBucket(bucket, one.path) }] : []),
       ...(one?.is_folder ? [fixDetailsItem(one.path), catalogItem(one.path)] : []),
       ...(one?.is_folder && mounts.supported ? [mapItem(one.path)] : []),
       'separator',
@@ -350,6 +352,7 @@
       'separator',
       { label: 'Copy path of this folder', icon: Copy, run: () => copyText(gsPath(prefix), 'Path copied') },
       { label: 'Total size of this folder', icon: Sigma, run: () => computeTotals(prefix) },
+      { label: 'Analyze this folder', icon: CloudCog, run: () => app.analyzeBucket(bucket, prefix) },
       fixDetailsItem(prefix),
       catalogItem(prefix),
       ...(keepsDeleted ? [{ label: 'Recently deleted', icon: History, run: loadTrash }] : []),
@@ -630,6 +633,7 @@
           {:else}
             <button class="btn ghost sm" disabled={!can('storage.objects.create')} title={noPermission('storage.objects.create') || 'New folder (Ctrl+Shift+N)'} onclick={startNewFolder}><FolderPlus size={14} /> New folder</button>
             <button class="btn ghost sm" disabled={counting} onclick={() => computeTotals(prefix)}><Sigma size={14} /> Size</button>
+            <button class="btn ghost sm" title="Size, storage classes, file types, old and junk files in this folder" onclick={() => app.analyzeBucket(bucket, prefix)}><CloudCog size={14} /> Analyze</button>
             {#if keepsDeleted}
               <button class="btn ghost sm" title="Files deleted from this folder that can still be restored" onclick={() => loadTrash()}><History size={14} /> Recently deleted</button>
             {/if}

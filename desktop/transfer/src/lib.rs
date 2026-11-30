@@ -11,6 +11,7 @@ pub const COMMIT: &str = env!("JETSTREAM_COMMIT_SHORT");
 pub mod audit;
 pub mod auth;
 pub mod browse;
+pub mod bucket_insights;
 pub mod catalog;
 pub mod catalog_meta;
 pub mod compare;

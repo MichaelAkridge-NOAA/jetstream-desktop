@@ -147,6 +147,10 @@ class AppState {
   selectedJobId = $state(null);
   /** Folder the Insights view should scan next (set by drag-and-drop or other views). */
   scanRequest = $state(null);
+  /** gs:// location ({ bucket, prefix }) the Bucket insights view should scan next. */
+  bucketScanRequest = $state(null);
+  /** gs:// location to start the Cloud cleanup view with. */
+  auditPrefill = $state(null);
   /** Add/edit folder dialog: { preset, previousName } or null. */
   folderDialog = $state(null);
   /** Upload speed limit (Mbit/s, 0 = none), shared with the server. */
@@ -404,6 +408,12 @@ class AppState {
     this.cloudLocation = { bucket, prefix: prefix && !prefix.endsWith('/') ? `${prefix}/` : prefix };
     this.view = 'cloud';
     this.cloudNavigate++;
+  }
+
+  /** Analyze gs://bucket/prefix in Bucket insights. */
+  analyzeBucket(bucket, prefix = '') {
+    this.bucketScanRequest = { bucket, prefix };
+    this.view = 'bucket-insights';
   }
 
   /** Starred cloud locations ({ bucket, prefix }), shown in the sidebar. */
