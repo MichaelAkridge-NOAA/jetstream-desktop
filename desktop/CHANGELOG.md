@@ -3,6 +3,12 @@
 The desktop app has its own version, separate from the `jetstream` Python package.
 Each release's notes come from its section here (`## 0.2.0`, ...).
 
+## 0.2.6
+
+### Changes
+- Add parallel scans and saved insights
+- Add bucket insights and mapping controls
+
 ## 0.2.5
 
 ### Changes
