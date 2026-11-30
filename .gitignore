@@ -103,3 +103,4 @@ local_settings.py
 .local/
 /oasis
 _site/
+/map_drive_update

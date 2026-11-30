@@ -12,7 +12,10 @@
   import X from '@lucide/svelte/icons/x';
   import Search from '@lucide/svelte/icons/search';
   import Star from '@lucide/svelte/icons/star';
+  import CloudUpload from '@lucide/svelte/icons/cloud-upload';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { app } from '../lib/state.svelte.js';
+  import { mounts } from '../lib/mounts.svelte.js';
   import { openUrl } from '../lib/platform.js';
 
   const groups = [
@@ -107,6 +110,17 @@
         </button>
         <button class="update-x" aria-label="Hide until the next update" title="Hide until the next update" onclick={() => app.dismissUpdate()}><X size={14} /></button>
       </div>
+    {/if}
+    {#if mounts.pendingUploads}
+      <button class="mapped" onclick={() => (app.view = 'settings')} title="Files saved in mapped folders that haven't reached the cloud yet. If JetStream is closed first, they stay on this computer and upload the next time it starts.">
+        <CloudUpload size={16} />
+        <span>Uploading {mounts.pendingUploads.toLocaleString()} {mounts.pendingUploads === 1 ? 'file' : 'files'} from mapped folders…</span>
+      </button>
+    {:else if mounts.troubled}
+      <button class="mapped problem" onclick={() => (app.view = 'settings')} title={mounts.troubled.status.problem}>
+        <TriangleAlert size={16} />
+        <span class="truncate">{mounts.troubled.name}: {mounts.troubled.status.problem}</span>
+      </button>
     {/if}
     <button class="account" onclick={() => (app.view = 'settings')} title="Google Cloud sign-in">
       <span class="dot {authState}"></span>
@@ -204,6 +218,31 @@
   }
   .update-x:hover {
     opacity: 1;
+  }
+  .mapped {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mapped:hover span {
+    text-decoration: underline;
+  }
+  .mapped.problem {
+    background: color-mix(in srgb, var(--danger) 25%, transparent);
+  }
+  .mapped span {
+    min-width: 0;
   }
   aside {
     width: 232px;

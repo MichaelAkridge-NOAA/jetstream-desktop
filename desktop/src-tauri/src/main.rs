@@ -9,6 +9,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod mounts;
+
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -1278,7 +1280,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
-            "quit" => app.exit(0),
+            "quit" => confirm_quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -1293,6 +1295,29 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Quit, but ask first while files saved in mapped folders haven't uploaded (they upload the
+/// next time JetStream starts).
+fn confirm_quit(app: &AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let pending = mounts::pending_uploads(app);
+    if pending == 0 {
+        app.exit(0);
+        return;
+    }
+    let files = if pending == 1 { "1 file".to_string() } else { format!("{pending} files") };
+    let handle = app.clone();
+    app.dialog()
+        .message(format!("{files} saved in mapped folders haven't uploaded yet. If you quit now, they stay on this computer and upload the next time JetStream starts."))
+        .title("Quit JetStream?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Quit anyway".into(), "Keep running".into()))
+        .show(move |quit| {
+            if quit {
+                handle.exit(0);
+            }
+        });
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // Must be registered first: a second launch focuses the running app.
@@ -1303,6 +1328,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(Server::default())
         .manage(Core::default())
+        .manage(mounts::Mounts::default())
         .invoke_handler(tauri::generate_handler![
             server_status,
             server_log,
@@ -1351,7 +1377,15 @@ fn main() {
             make_receipt,
             list_receipts,
             read_receipt,
-            receipt_html
+            receipt_html,
+            mounts::mount_info,
+            mounts::mount_check,
+            mounts::mount_add,
+            mounts::mount_open,
+            mounts::mount_free_space,
+            mounts::mount_refresh,
+            mounts::mount_update,
+            mounts::mount_remove
         ])
         .setup(|app| {
             build_tray(app.handle())?;
@@ -1359,6 +1393,7 @@ fn main() {
                 app.state::<Server>().push_log(format!("Could not launch server: {err}"));
                 set_status(app.handle(), Phase::Failed, Some("The bundled JetStream server could not be launched.".into()));
             }
+            mounts::start_all(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1384,6 +1419,7 @@ fn main() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
+            mounts::stop_all(app);
             app.state::<Server>().stop();
         }
     });

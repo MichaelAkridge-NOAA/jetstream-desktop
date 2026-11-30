@@ -27,6 +27,15 @@ Select a file to see:
 
 If the bucket keeps deleted files (soft delete), **Recently deleted** lists them for restoring.
 
+## Map in Explorer (Windows)
+
+Right-click a folder (or use the toolbar) → **Map in Explorer…** to show a bucket or folder in File Explorer, optionally as a drive letter. Files download when you open them and upload when you save them.
+
+- Uploads happen while JetStream is running. The sidebar shows **Uploading N files from mapped folders…** while any are waiting, and quitting from the tray asks first.
+- It's safe to quit or restart anyway: saved files stay on your computer and upload the next time JetStream starts.
+- If someone changed a file in the cloud while you were editing it, your version is kept as a separate *conflict* copy rather than overwriting theirs.
+- **Settings → Mapped in Explorer** shows each mapping's status, frees up space, changes the drive letter, and unmaps.
+
 ## Cleanup
 
 **Cloud cleanup** finds junk left in a bucket: unfinished uploads (`.gstmp`), NAS thumbnail folders, `Thumbs.db`, `.DS_Store`, Office lock files and temporary files. Scanning changes nothing; you choose what to move to quarantine.
