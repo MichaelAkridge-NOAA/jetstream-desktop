@@ -1,7 +1,57 @@
 // npm run test:ui
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { areaPath, averageRate, etaSeconds, newlyFinished, niceCeil, overallProgress, peakRate, phaseText, pushSample } from './flightdeck.js';
+import { areaPath, averageRate, donutArc, etaSeconds, eventMarkers, newlyFinished, niceCeil, overallProgress, peakRate, phaseText, pushSample, seriesPath, summaryText, topShares } from './flightdeck.js';
+import { reportHtml } from './report.js';
+
+test('files/s line and event markers share the time axis', () => {
+  const pad = { top: 0, right: 0, bottom: 0, left: 0 };
+  const h = [{ at: 1000, fileRate: 0 }, { at: 3000, fileRate: 4 }, { at: 5000, fileRate: 2 }];
+  const files = seriesPath(h, 'fileRate', 100, 50, pad);
+  assert.equal(files.top, 5);
+  assert.ok(files.line.startsWith('M0.0,50.0 L50.0,10.0'));
+  const events = [{ at: 0.5, kind: 'offline' }, { at: 2, kind: 'offline' }, { at: 4, kind: 'retry', detail: 'a.jpg' }, { at: 9, kind: 'online' }];
+  const marks = eventMarkers(events, h, 100, pad);
+  assert.deepEqual(marks.map((m) => [m.kind, m.x]), [['offline', 25], ['retry', 75]]);
+  assert.equal(marks[1].label, 'Retrying');
+});
+
+test('donut shares: biggest five and other', () => {
+  const items = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((key, i) => ({ key, files: 1, bytes: 70 - i * 10 }));
+  const top = topShares(items, 6);
+  assert.deepEqual(top.map((i) => i.key), ['a', 'b', 'c', 'd', 'e', 'other']);
+  assert.equal(top.at(-1).bytes, 20 + 10);
+  assert.ok(Math.abs(top.reduce((n, i) => n + i.share, 0) - 1) < 1e-9);
+  // No byte counts (gcloud): shares by file count.
+  assert.deepEqual(topShares([{ key: 'jpg', files: 3, bytes: 0 }, { key: 'csv', files: 1, bytes: 0 }]).map((i) => i.share), [0.75, 0.25]);
+  assert.match(donutArc(0, 0.25, 50, 30), /^M0\.00,-50\.00 A50,50 0 0 1 50\.00,0\.00/);
+  assert.match(donutArc(0, 1, 50, 30), / A50,50 0 1 1 /);
+});
+
+test('copyable summary', () => {
+  assert.equal(
+    summaryText({ name: 'Kona', files: 12480, size: 84.2 * 1024 ** 3, seconds: 4320, average: 19.5 * 1024 ** 2, verified: 12480 }),
+    'Kona: uploaded 12,480 files · 84.2 GB in 1h 12m · avg 19.5 MB/s · all 12,480 files verified',
+  );
+  assert.equal(summaryText({ name: 'Kona', files: 0 }), 'Kona: already up to date');
+  assert.match(summaryText({ name: 'K', files: 3, size: 10, problems: 2, verified: 1 }), /2 not verified$/);
+});
+
+test('report escapes names and paths', () => {
+  const html = reportHtml({
+    name: '<script>x</script>',
+    job: { source_path: 'C:/a&b', destination_bucket: 'b', status: 'completed', upload_tool: 'jetstream' },
+    uploaded: { files: 1, bytes: 5 },
+    average: 0,
+    peak: 0,
+    history: [],
+    activity: { by_type: [{ key: '"jpg"', files: 1, bytes: 5 }], failures: [{ path: '<img>', error: 'e' }] },
+    receipt: null,
+  });
+  assert.ok(!html.includes('<script>x') && html.includes('&lt;script&gt;x'));
+  assert.ok(html.includes('C:/a&amp;b') && html.includes('&quot;jpg&quot;') && html.includes('&lt;img&gt;'));
+  assert.ok(!/<script/i.test(html));
+});
 
 test('taskbar progress across running jobs', () => {
   assert.equal(overallProgress([]), null);

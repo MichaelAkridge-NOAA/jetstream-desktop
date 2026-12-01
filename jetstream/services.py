@@ -999,9 +999,15 @@ ENGINE_STOP_GRACE_SECONDS = 15
 
 
 class JobActivity:
-    """Recent per-file activity of a running upload, for the live "files" view."""
+    """Recent per-file activity of a running upload, for the live "files" view, with running
+    totals (by file type, top folder and size) and a timeline for the Live view and its report."""
 
     MAX_RECENT = 25
+    MAX_EVENTS = 200
+    MAX_LARGEST = 10
+    MAX_FAILURES = 50
+    #: Upper bounds (bytes) of the size bands; the last band has no bound.
+    SIZE_BANDS = (("< 1 MB", 1 << 20), ("1–100 MB", 100 << 20), ("100 MB–1 GB", 1 << 30), ("> 1 GB", None))
 
     def __init__(self, tool: str):
         self.tool = tool
@@ -1009,9 +1015,15 @@ class JobActivity:
         self.in_flight: Dict[str, Dict] = {}
         self.files_done = 0
         self.failed = 0
-        self.paused = False
+        self.events: deque = deque(maxlen=self.MAX_EVENTS)
+        self.by_type: Dict[str, Dict[str, int]] = {}
+        self.by_folder: Dict[str, Dict[str, int]] = {}
+        self.by_size: Dict[str, Dict[str, int]] = {}
+        self.largest: List[Dict] = []
+        self.failures: List[Dict] = []
+        self._paused = False
         # Waiting for the internet connection to come back (time.time() when it dropped).
-        self.offline_since: Optional[float] = None
+        self._offline_since: Optional[float] = None
         # Engine phase: scanning, listing, uploading; with what it has checked so far.
         self.phase: Optional[str] = None
         self.checking: Dict = {}
@@ -1019,7 +1031,49 @@ class JobActivity:
         # Files the engine uploads at once, and its chunk size for large files (MiB).
         self.concurrency: Optional[int] = None
         self.large_chunk_mib: Optional[int] = None
-        self._lock = threading.Lock()
+        # Reentrant: retry() notes an event while holding it.
+        self._lock = threading.RLock()
+
+    def note(self, kind: str, detail: str = "") -> None:
+        """Add to the timeline (offline, online, retry, paused, resumed)."""
+        with self._lock:
+            self.events.append({"at": time.time(), "kind": kind, "detail": detail})
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @paused.setter
+    def paused(self, value: bool) -> None:
+        if value != self._paused:
+            self.note("paused" if value else "resumed")
+        self._paused = value
+
+    @property
+    def offline_since(self) -> Optional[float]:
+        return self._offline_since
+
+    @offline_since.setter
+    def offline_since(self, value: Optional[float]) -> None:
+        if (value is None) != (self._offline_since is None):
+            self.note("online" if value is None else "offline")
+        self._offline_since = value
+
+    def _count(self, path: str, size: Optional[int]) -> None:
+        size = int(size or 0)
+        rel = path.replace("\\", "/").lstrip("/")
+        name = rel.rsplit("/", 1)[-1]
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name.strip(".") else "(none)"
+        folder = rel.split("/", 1)[0] if "/" in rel else "(top level)"
+        band = next(label for label, bound in self.SIZE_BANDS if bound is None or size < bound)
+        for table, key in ((self.by_type, ext), (self.by_folder, folder), (self.by_size, band)):
+            entry = table.setdefault(key, {"files": 0, "bytes": 0})
+            entry["files"] += 1
+            entry["bytes"] += size
+        if size and (len(self.largest) < self.MAX_LARGEST or size > self.largest[-1]["bytes"]):
+            self.largest.append({"path": path, "bytes": size})
+            self.largest.sort(key=lambda f: -f["bytes"])
+            del self.largest[self.MAX_LARGEST:]
 
     def started(self, path: str, size: Optional[int] = None, parts: Optional[int] = None) -> None:
         with self._lock:
@@ -1029,6 +1083,7 @@ class JobActivity:
         with self._lock:
             self.retrying[path] = {"attempt": attempt, "max_attempts": max_attempts, "error": error}
             self.in_flight.setdefault(path, {"path": path, "bytes": None, "started_at": time.time()})
+            self.note("retry", path)
 
     def finished(self, path: str, size: Optional[int] = None, error: Optional[str] = None) -> None:
         with self._lock:
@@ -1038,8 +1093,11 @@ class JobActivity:
                 size = started.get("bytes")
             if error:
                 self.failed += 1
+                if len(self.failures) < self.MAX_FAILURES:
+                    self.failures.append({"path": path, "error": error})
             else:
                 self.files_done += 1
+                self._count(path, size)
             self.recent.appendleft({"path": path, "bytes": size, "at": time.time(), "error": error})
 
     def snapshot(self) -> Dict:
@@ -1061,7 +1119,23 @@ class JobActivity:
                     for item in self.in_flight.values()
                 ],
                 "recent": [{**item, "seconds_ago": round(now - item["at"], 1)} for item in self.recent],
+                "by_type": _top(self.by_type, 12),
+                "by_folder": _top(self.by_folder, 12),
+                "by_size": [{"key": label, **self.by_size.get(label, {"files": 0, "bytes": 0})} for label, _ in self.SIZE_BANDS],
+                "largest": list(self.largest),
+                "failures": list(self.failures),
+                "events": list(self.events),
             }
+
+
+def _top(table: Dict[str, Dict[str, int]], limit: int) -> List[Dict]:
+    """The biggest entries by bytes (then files), the rest summed as "other"."""
+    items = sorted(table.items(), key=lambda kv: (-kv[1]["bytes"], -kv[1]["files"]))
+    top = [{"key": key, **value} for key, value in items[:limit]]
+    rest = items[limit:]
+    if rest:
+        top.append({"key": "other", "files": sum(v["files"] for _, v in rest), "bytes": sum(v["bytes"] for _, v in rest)})
+    return top
 
 
 _job_activity: "Dict[str, JobActivity]" = {}

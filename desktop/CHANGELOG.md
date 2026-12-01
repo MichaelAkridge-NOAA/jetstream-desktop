@@ -12,6 +12,10 @@ the next version are kept by the release bump; otherwise it adds them from commi
 ### Live view
 - **Progress on the taskbar:** the JetStream icon fills as running syncs progress, and clears when they're done.
 - **"Seems stuck" warning:** if a running sync uploads nothing for 10 minutes, a message (with Live view) and a desktop notification say so. Paused syncs, dropped connections and syncs still checking files don't count.
+- **Files per second** alongside MB/s on the speed graph, so it's clear when lots of small files are what's slowing it down.
+- **Events on the graph:** dropped connections, reconnects, pauses and retries are marked where they happened.
+- **What's going up:** a donut of the uploaded files by type, and how many fall in each size band (under 1 MB to over 1 GB), filling in as files arrive.
+- **Sync report:** when a sync finishes, Save report writes a one-page report (details, verification, speed graph, breakdowns by type, size and folder, largest and failed files) to JetStream's reports folder; Print / PDF prints it or saves it as a PDF; Copy summary copies one line for an email or ticket.
 
 ### Mapped in Explorer
 - **Reconnects by itself** after JetStream was closed in the middle of downloads ("The operation is only supported on files under a cloud sync root").

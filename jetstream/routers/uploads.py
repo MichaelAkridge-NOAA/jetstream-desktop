@@ -2,8 +2,10 @@
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, defer
 from typing import List
+import re
 import uuid
 from datetime import datetime, timezone, timedelta
 import os
@@ -303,6 +305,27 @@ async def resume_upload(job_id: str):
     if not upload_service.resume_upload(job_id):
         raise HTTPException(status_code=409, detail="This upload isn't running with the JetStream engine.")
     return {"job_id": job_id, "paused": False}
+
+
+class SyncReport(BaseModel):
+    html: str = Field(..., max_length=5_000_000)
+
+
+@router.post("/{job_id}/report")
+async def save_sync_report(job_id: str, body: SyncReport, db: Session = Depends(get_db)):
+    """Save a finished sync's report (HTML from the Live view) under the data folder's
+    reports/ folder; returns where. The app chooses the file name, never the caller."""
+    from ..config import user_data_dir
+
+    job = db.query(UploadJob).filter(UploadJob.job_id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", job.friendly_name or job_id).strip("-.")[:80] or "sync"
+    folder = user_data_dir() / "reports"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{stem}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.html"
+    path.write_text(body.html, encoding="utf-8")
+    return {"path": str(path)}
 
 @router.get("/{job_id}/log")
 async def download_upload_log(job_id: str, db: Session = Depends(get_db)):

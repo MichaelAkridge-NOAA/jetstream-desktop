@@ -387,24 +387,32 @@ class AppState {
 
   #sampleSpeed(job) {
     const now = Date.now();
+    const bytes = job.bytes_uploaded || 0;
+    const files = job.files_uploaded || 0;
+    const smooth = (old, value) => (old ? old * 0.7 + value * 0.3 : value);
     const sample = this.#speed.get(job.job_id);
     if (sample && now > sample.at) {
-      const rate = ((job.bytes_uploaded || 0) - sample.bytes) / ((now - sample.at) / 1000);
-      if (rate >= 0) sample.rate = sample.rate ? sample.rate * 0.7 + rate * 0.3 : rate;
-      sample.bytes = job.bytes_uploaded || 0;
+      const seconds = (now - sample.at) / 1000;
+      const rate = (bytes - sample.bytes) / seconds;
+      const fileRate = (files - sample.files) / seconds;
+      if (rate >= 0) sample.rate = smooth(sample.rate, rate);
+      if (fileRate >= 0) sample.fileRate = smooth(sample.fileRate, fileRate);
+      sample.bytes = bytes;
+      sample.files = files;
       sample.at = now;
     } else {
-      this.#speed.set(job.job_id, { bytes: job.bytes_uploaded || 0, at: now, rate: 0 });
+      this.#speed.set(job.job_id, { bytes, files, at: now, rate: 0, fileRate: 0 });
     }
+    const { rate, fileRate } = this.#speed.get(job.job_id);
     const history = this.#speedHistory.get(job.job_id) || [];
-    pushSample(history, { at: now, bytes: job.bytes_uploaded || 0, rate: this.#speed.get(job.job_id).rate, held: this.#speedHeld.has(job.job_id) });
+    pushSample(history, { at: now, bytes, files, rate, fileRate, held: this.#speedHeld.has(job.job_id) });
     this.#speedHistory.delete(job.job_id);
     this.#speedHistory.set(job.job_id, history);
     while (this.#speedHistory.size > 50) this.#speedHistory.delete(this.#speedHistory.keys().next().value);
     this.speedTick++;
   }
 
-  /** Speed samples of a job ({ at, bytes, rate, held }), oldest first, since the app saw it run. */
+  /** Speed samples of a job ({ at, bytes, files, rate, fileRate, held }), oldest first, since the app saw it run. */
   speedHistoryOf(jobId) {
     return this.#speedHistory.get(jobId) || [];
   }

@@ -68,6 +68,64 @@ export function areaPath(history, width, height, pad) {
   return { line, area, top, holds };
 }
 
+/** A second line over the same time axis: `key` (e.g. fileRate) against its own round top. */
+export function seriesPath(history, key, width, height, pad) {
+  const top = niceCeil(history.reduce((max, s) => Math.max(max, s[key] || 0), 0));
+  if (history.length < 2) return { line: '', top };
+  const plotW = Math.max(1, width - pad.left - pad.right);
+  const plotH = Math.max(1, height - pad.top - pad.bottom);
+  const t0 = history[0].at;
+  const span = Math.max(1, history[history.length - 1].at - t0);
+  const points = history.map((s) => `${(pad.left + ((s.at - t0) / span) * plotW).toFixed(1)},${(pad.top + plotH - (Math.min(s[key] || 0, top) / top) * plotH).toFixed(1)}`);
+  return { line: `M${points.join(' L')}`, top };
+}
+
+const EVENT_LABELS = { offline: 'Connection dropped', online: 'Connection back', retry: 'Retrying', paused: 'Paused', resumed: 'Resumed' };
+
+/** Timeline events (server `at` in seconds) placed on the chart's x axis; outside the samples' time range they're left out. */
+export function eventMarkers(events, history, width, pad) {
+  if (!events?.length || history.length < 2) return [];
+  const t0 = history[0].at;
+  const t1 = history[history.length - 1].at;
+  const plotW = Math.max(1, width - pad.left - pad.right);
+  return events
+    .map((e) => ({ ...e, ms: e.at * 1000 }))
+    .filter((e) => e.ms >= t0 && e.ms <= t1)
+    .map((e) => ({ kind: e.kind, label: EVENT_LABELS[e.kind] || e.kind, detail: e.detail || '', x: pad.left + ((e.ms - t0) / Math.max(1, t1 - t0)) * plotW }));
+}
+
+/** The biggest `max - 1` entries and the rest summed as "other", each with its share of bytes (0–1). */
+export function topShares(items, max = 6) {
+  const list = (items || []).filter((i) => i.files || i.bytes);
+  const kept = list.length > max ? list.filter((i) => i.key !== 'other').slice(0, max - 1) : list.slice();
+  const rest = list.filter((i) => !kept.includes(i));
+  if (rest.length) kept.push({ key: 'other', files: rest.reduce((n, i) => n + i.files, 0), bytes: rest.reduce((n, i) => n + i.bytes, 0) });
+  const total = kept.reduce((n, i) => n + i.bytes, 0);
+  const totalFiles = kept.reduce((n, i) => n + i.files, 0);
+  // Without byte counts (gcloud), shares follow file counts.
+  return kept.map((i) => ({ ...i, share: total ? i.bytes / total : totalFiles ? i.files / totalFiles : 0 }));
+}
+
+/** SVG path of a donut slice from `start` to `end` (fractions of a turn), centred on 0,0. */
+export function donutArc(start, end, r, inner) {
+  if (end - start >= 0.9999) end = start + 0.9999;
+  const point = (f, radius) => {
+    const a = f * 2 * Math.PI - Math.PI / 2;
+    return `${(Math.cos(a) * radius).toFixed(2)},${(Math.sin(a) * radius).toFixed(2)}`;
+  };
+  const large = end - start > 0.5 ? 1 : 0;
+  return `M${point(start, r)} A${r},${r} 0 ${large} 1 ${point(end, r)} L${point(end, inner)} A${inner},${inner} 0 ${large} 0 ${point(start, inner)} Z`;
+}
+
+/** One line for an email or ticket: "Kona survey: uploaded 12,480 files · 84.2 GB in 1h 12m · avg 19.5 MB/s · all files verified". */
+export function summaryText({ name, files, size, seconds, average, verified, problems, dryRun }) {
+  const parts = [dryRun ? `${name}: preview of ${count(files)} files` : files ? `${name}: uploaded ${count(files)} ${files === 1 ? 'file' : 'files'} · ${bytes(size)}${seconds ? ` in ${duration(seconds)}` : ''}` : `${name}: already up to date`];
+  if (average > 0 && files) parts.push(`avg ${bytes(average)}/s`);
+  if (problems) parts.push(`${count(problems)} not verified`);
+  else if (verified) parts.push(`all ${count(verified)} files verified`);
+  return parts.join(' · ');
+}
+
 /** Finished files in `recent` that weren't in the previous poll (newest first). */
 export function newlyFinished(previous, recent) {
   const key = (f) => `${f.path}\u0000${f.at}`;

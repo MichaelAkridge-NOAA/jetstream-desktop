@@ -68,6 +68,7 @@ export const api = {
   transferSettings: () => request('GET', '/api/settings/transfer'),
   saveTransferSettings: (body) => request('PUT', '/api/settings/transfer', body),
   jobActivity: (id) => request('GET', `/api/uploads/${encodeURIComponent(id)}/activity`),
+  saveReport: (id, html) => request('POST', `/api/uploads/${encodeURIComponent(id)}/report`, { html }),
   auditDefaults: () => request('GET', '/api/cloud-audit/defaults'),
   importAudit: (body) => request('POST', '/api/cloud-audit/runs/import', body),
   quarantine: (runId, body) => request('POST', `/api/cloud-audit/runs/${encodeURIComponent(runId)}/quarantine`, body),

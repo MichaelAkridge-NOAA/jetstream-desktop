@@ -3,6 +3,7 @@
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -245,6 +246,28 @@ def test_job_activity_tracks_in_flight_and_recent_files():
     assert [f["path"] for f in snap["recent"]] == ["bad.jpg", "video/big.mp4", "a.jpg"]
     assert snap["recent"][0]["error"] == "403" and snap["failed"] == 1
 
+    # Running totals for the Live view and its report.
+    assert snap["by_type"] == [{"key": "mp4", "files": 1, "bytes": 900}, {"key": "jpg", "files": 1, "bytes": 5}]
+    assert {f["key"]: f["files"] for f in snap["by_folder"]} == {"video": 1, "(top level)": 1}
+    assert snap["by_size"][0] == {"key": "< 1 MB", "files": 2, "bytes": 905}
+    assert [f["path"] for f in snap["largest"]] == ["video/big.mp4", "a.jpg"]
+    assert snap["failures"] == [{"path": "bad.jpg", "error": "403"}]
+    state.handle('{"event":"file_retrying","path":"c.jpg","attempt":1,"max_attempts":5,"error":"stalled"}', None)
+    state.handle('{"event":"offline","error":"no network"}', None)
+    state.handle('{"event":"online","offline_seconds":3}', None)
+    activity.paused = True
+    activity.paused = True
+    activity.paused = False
+    kinds = [e["kind"] for e in services.job_activity("job-x")["events"]]
+    assert kinds == ["retry", "offline", "online", "paused", "resumed"]
+
+
+def test_activity_top_lists_sum_the_rest_as_other():
+    table = {f"e{i}": {"files": 1, "bytes": i} for i in range(15)}
+    top = services._top(table, 12)
+    assert len(top) == 13 and top[0]["key"] == "e14"
+    assert top[-1] == {"key": "other", "files": 3, "bytes": 0 + 1 + 2}
+
 
 def test_gcloud_copy_lines_become_relative_paths():
     line = "Copying file://C:\\Data\\Survey\\photos\\IMG_1.jpg to gs://bucket/photos/IMG_1.jpg\n"
@@ -261,6 +284,23 @@ def test_activity_endpoint(db_env):
     with TestClient(app) as client:
         assert client.get("/api/uploads/job-y/activity").json()["recent"][0]["path"] == "x.jpg"
         assert client.get("/api/uploads/unknown/activity").json()["recent"] == []
+
+
+def test_sync_report_is_saved_in_the_data_folder(db_env, monkeypatch):
+    monkeypatch.setenv("JETSTREAM_DATA_DIR", str(db_env / "data"))
+    db = database.SessionLocal()
+    db.add(UploadJob(job_id="rep-1", friendly_name="../Kona survey", status="completed", source_path="C:/x",
+                     destination_bucket="b", destination_path=""))
+    db.commit()
+    db.close()
+    app = FastAPI()
+    app.include_router(uploads.router, prefix="/api/uploads")
+    with TestClient(app) as client:
+        saved = client.post("/api/uploads/rep-1/report", json={"html": "<h1>Report</h1>"}).json()
+        assert client.post("/api/uploads/nope/report", json={"html": "x"}).status_code == 404
+    path = Path(saved["path"])
+    assert path.parent == db_env / "data" / "reports"
+    assert path.name.startswith("Kona-survey-") and path.read_text(encoding="utf-8") == "<h1>Report</h1>"
 
 
 # ----- console encoding -----------------------------------------------------------------
