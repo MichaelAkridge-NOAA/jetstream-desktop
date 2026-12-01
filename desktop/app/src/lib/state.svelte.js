@@ -3,7 +3,7 @@
 import { api, eventsUrl, setApiBase } from './api.js';
 import { inQuietHours, notifyLevel } from './notify.js';
 import { checkMilestones } from './milestones.js';
-import { pushSample } from './flightdeck.js';
+import { phaseText, pushSample } from './flightdeck.js';
 export { inQuietHours, notifyLevel };
 import { jobDestination, normalizeDestination, basename, bytes, duration } from './format.js';
 import { appInfo, cancelCloudOp, checkUpdate, ensureNotificationPermission, setThumbnailCacheLimit, getServerStatus, listReceipts, makeReceipt, newOpId, notify, onServerStatus, revealPath, setTransferLimit } from './platform.js';
@@ -44,6 +44,8 @@ export function notVerified(totals) {
 
 export const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 export const ACTIVE = new Set(['pending', 'queued', 'running', 'scheduled']);
+/** A running sync with no new bytes for this long gets a "seems stuck" message. */
+const STALL_MS = 10 * 60 * 1000;
 
 /**
  * Jobs as the user thinks of them: a split upload (one job per subfolder) is one run.
@@ -213,7 +215,47 @@ class AppState {
       setApiBase(status.base);
       this.refreshAll();
       this.#connectEvents();
+      clearInterval(this.#stallTimer);
+      this.#stallTimer = setInterval(() => this.#checkStalls(), 60 * 1000);
     }
+  }
+
+  /** When each running job last sent bytes: job id -> { bytes, at }. */
+  #moved = new Map();
+  #stallWarned = new Set();
+  #stallTimer = null;
+
+  #checkStalls() {
+    const now = Date.now();
+    for (const job of this.jobList) {
+      if (job.status !== 'running' || job.transfer_direction === 'cloud_to_cloud') continue;
+      const bytes = job.bytes_uploaded || 0;
+      const seen = this.#moved.get(job.job_id);
+      if (!seen || seen.bytes !== bytes) {
+        this.#moved.set(job.job_id, { bytes, at: now });
+        this.#stallWarned.delete(job.job_id);
+      } else if (bytes && now - seen.at >= STALL_MS && !this.#stallWarned.has(job.job_id)) {
+        this.#warnStall(job, now - seen.at);
+      }
+    }
+    for (const id of this.#moved.keys()) {
+      if (this.jobs[id]?.status !== 'running') {
+        this.#moved.delete(id);
+        this.#stallWarned.delete(id);
+      }
+    }
+  }
+
+  async #warnStall(job, ms) {
+    const activity = await api.jobActivity(job.job_id).catch(() => null);
+    // Paused, waiting for the connection (already shown) or still checking files: not stuck.
+    if (!activity || activity.paused || activity.offline || phaseText(activity)) return;
+    if (this.#stallWarned.has(job.job_id)) return;
+    this.#stallWarned.add(job.job_id);
+    const name = this.presetForJob(job)?.name || basename(job.source_path);
+    const minutes = Math.round(ms / 60000);
+    this.toast(`${name}: nothing has uploaded for ${minutes} minutes`, 'warning', { action: { label: 'Live view', run: () => this.openFlightDeck(job.job_id) }, timeout: 15000 });
+    this.notifyUser(`${name}: sync seems stuck`, `Nothing has uploaded for ${minutes} minutes. Open JetStream to check on it.`, { problem: true });
   }
 
   /** Celebrate data and file milestones (quietly marks old ones the first time). */

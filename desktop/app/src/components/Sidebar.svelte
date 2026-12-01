@@ -18,6 +18,7 @@
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Eraser from '@lucide/svelte/icons/eraser';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Unlink from '@lucide/svelte/icons/unlink';
   import { tick } from 'svelte';
   import ContextMenu from './ContextMenu.svelte';
@@ -89,6 +90,7 @@
         { label: 'Open in Explorer', icon: FolderOpen, disabled: !m.status?.connected, run: () => mounts.open(m.id) },
         { label: 'Browse in JetStream', icon: Cloud, run: () => app.openCloud(m.bucket, m.prefix) },
         { label: 'Free up space', icon: Eraser, disabled: !m.status?.connected, run: () => mounts.freeUpSpace(m.id) },
+        ...(m.status?.connected ? [] : [{ label: 'Reconnect now', icon: RefreshCw, run: () => mounts.reconnect(m.id) }]),
         'separator',
         { label: 'Manage…', icon: Settings, run: manageMappings },
         { label: 'Unmap…', icon: Unlink, danger: true, run: () => unmap(m) },

@@ -28,10 +28,17 @@
     }
   }
 
+  // With Auto, keep "Now: up to N at once" current while Settings is open.
+  $effect(() => {
+    if (app.transfer.parallel_jobs !== 0) return;
+    const timer = setInterval(() => api.transferSettings().then((t) => (app.transfer = t)).catch(() => {}), 10000);
+    return () => clearInterval(timer);
+  });
+
   async function setParallel(n) {
     try {
       await app.saveTransfer({ parallel_jobs: n });
-      app.toast(n === 1 ? 'Uploads run one at a time' : `Up to ${n} uploads run at once`, 'success', { timeout: 3000 });
+      app.toast(n === 0 ? 'Auto: starts with 2 at once and adds more only while uploads get faster' : n === 1 ? 'Uploads run one at a time' : `Up to ${n} uploads run at once`, 'success', { timeout: 3500 });
     } catch (err) {
       app.toast(`Couldn't save: ${err.message}`, 'error');
     }
@@ -203,13 +210,15 @@
         <span class="label">Uploads at once</span>
         <p class="sub">
           How many jobs run at the same time, for example the subfolders of a folder uploaded "each subfolder as its own job". One at a time
-          is usually fastest with the JetStream engine, which already sends many files in parallel.
+          is usually fastest with the JetStream engine, which already sends many files in parallel. Auto starts with 2 and adds more (up to 4) only
+          while the total speed keeps rising.
         </p>
         <div class="chips" role="radiogroup" aria-label="Uploads at once">
-          {#each [1, 2, 3, 4] as n (n)}
-            <button class="chip" role="radio" aria-checked={app.transfer.parallel_jobs === n} class:on={app.transfer.parallel_jobs === n} onclick={() => setParallel(n)}>{n === 1 ? 'One at a time' : n}</button>
+          {#each [0, 1, 2, 3, 4] as n (n)}
+            <button class="chip" role="radio" aria-checked={app.transfer.parallel_jobs === n} class:on={app.transfer.parallel_jobs === n} onclick={() => setParallel(n)}>{n === 0 ? 'Auto' : n === 1 ? 'One at a time' : n}</button>
           {/each}
         </div>
+        {#if app.transfer.parallel_jobs === 0 && app.transfer.parallel_now}<small class="muted">Now: up to {app.transfer.parallel_now} at once</small>{/if}
       </div>
 
       <div class="limit">

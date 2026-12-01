@@ -80,7 +80,7 @@ class TransferSettings(BaseModel):
     """Upload speed limit in megabits per second (0 = no limit). Applies to the JetStream
     engine and to transfers in the desktop app; gcloud uploads aren't limited."""
     max_mbps: float = 0.0
-    #: Uploads (e.g. subfolders of a split upload) running at once, 1–4.
+    #: Uploads (e.g. subfolders of a split upload) running at once, 1–4, or 0 for Auto.
     parallel_jobs: Optional[int] = None
     #: Large files as parallel parts (JetStream engine); applies to uploads that start later.
     parallel_parts: Optional[bool] = None
@@ -88,9 +88,10 @@ class TransferSettings(BaseModel):
 
 @router.get("/transfer")
 async def get_transfer_settings() -> dict:
+    from ..services import queue_manager
     from ..transfer_settings import load
 
-    return load()
+    return {**load(), "parallel_now": queue_manager.max_concurrent}
 
 
 @router.put("/transfer")
@@ -108,6 +109,7 @@ async def put_transfer_settings(body: TransferSettings) -> dict:
         changes["parallel_parts"] = body.parallel_parts
     saved = save(changes)
     saved["applied_to_running"] = upload_service.apply_speed_limit(saved["max_mbps"])
-    queue_manager.max_concurrent = saved["parallel_jobs"]
+    queue_manager.set_parallel(saved["parallel_jobs"])
+    saved["parallel_now"] = queue_manager.max_concurrent
     start_queued_jobs()
     return saved

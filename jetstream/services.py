@@ -1803,14 +1803,84 @@ class UploadService:
                 return False
         return False
 
+class AutoConcurrency:
+    """"Auto" uploads at once: start with 2 and add a folder only while the total speed of
+    all running uploads keeps rising; step back when an extra folder doesn't help."""
+
+    START = 2
+    MAX = 4
+    WINDOW_SECONDS = 30.0
+    #: An extra folder must raise the total speed by this much to stay.
+    GAIN = 1.15
+
+    def __init__(self):
+        self._reset()
+
+    def _reset(self) -> None:
+        self.limit = self.START
+        self._bytes: Dict[str, int] = {}
+        self._total = 0
+        self._window: Optional[tuple] = None
+        self._rates: Dict[int, float] = {}
+        self._settled = False
+
+    def update(self, now: float, job_bytes: Dict[str, int], queued: int) -> int:
+        """Feed the running jobs' uploaded bytes now and then; returns the limit to use."""
+        for job_id, done in job_bytes.items():
+            self._total += max(0, done - self._bytes.get(job_id, done))
+        self._bytes = dict(job_bytes)
+        if not job_bytes and not queued:
+            # Idle: the next batch of uploads starts over.
+            self._reset()
+            return self.limit
+        if len(job_bytes) < self.limit:
+            self._window = None
+            return self.limit
+        if self._window is None:
+            self._window = (now, self._total)
+            return self.limit
+        started, total0 = self._window
+        if now - started < self.WINDOW_SECONDS:
+            return self.limit
+        rate = (self._total - total0) / (now - started)
+        self._window = (now, self._total)
+        self._rates[self.limit] = rate
+        fewer = self._rates.get(self.limit - 1)
+        if fewer is not None and rate < fewer * self.GAIN:
+            self.limit -= 1
+            self._settled = True
+            self._window = None
+        elif queued and not self._settled and self.limit < self.MAX:
+            self.limit += 1
+            self._window = None
+        return self.limit
+
+
 class QueueManager:
     """Manage upload queue and concurrent jobs."""
 
     def __init__(self, max_concurrent: int = 1):
-        self.max_concurrent = max_concurrent
+        self.max_concurrent = 1
+        self.auto: Optional[AutoConcurrency] = None
         self.running_jobs = set()
         self.queue = []
         self.paused = False
+        self.set_parallel(max_concurrent)
+
+    def set_parallel(self, jobs: int) -> None:
+        """Uploads at once: 1–4, or 0 for Auto."""
+        if jobs == 0:
+            self.auto = self.auto or AutoConcurrency()
+            self.max_concurrent = self.auto.limit
+        else:
+            self.auto = None
+            self.max_concurrent = jobs
+
+    def tune(self, job_bytes: Dict[str, int], queued: int) -> int:
+        """With Auto, adjust the limit from the running jobs' progress."""
+        if self.auto is not None:
+            self.max_concurrent = self.auto.update(time.monotonic(), job_bytes, queued)
+        return self.max_concurrent
 
     def can_start_job(self) -> bool:
         """Check if a new job can be started (respects pause state)."""
@@ -1856,6 +1926,7 @@ class QueueManager:
             'running_jobs': list(self.running_jobs),
             'queued_jobs': self.queue.copy(),
             'max_concurrent': self.max_concurrent,
+            'auto': self.auto is not None,
             'paused': self.paused,
         }
 

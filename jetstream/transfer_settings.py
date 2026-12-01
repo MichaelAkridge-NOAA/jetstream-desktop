@@ -35,11 +35,12 @@ def load() -> Dict:
 
 
 def _clamp_jobs(value) -> int:
-    """Uploads (folders) running at once: 1–4."""
+    """Uploads (folders) running at once: 1–4, or 0 for Auto."""
     try:
-        return min(4, max(1, int(value)))
+        value = int(value)
     except (TypeError, ValueError):
         return 1
+    return 0 if value == 0 else min(4, max(1, value))
 
 
 def save(changes: Dict) -> Dict:

@@ -78,6 +78,68 @@ fn sync_root_id(mapping: &Mapping) -> Result<SyncRootId> {
     Ok(SyncRootIdBuilder::new(PROVIDER).user_security_id(SecurityId::current_user()?).account_name(&mapping.id).build())
 }
 
+/// ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT: Windows lists the sync root, but the folder lost its mark.
+const NOT_UNDER_SYNC_ROOT: u32 = 0x8007_0186;
+
+fn register(mapping: &Mapping, id: &SyncRootId) -> Result<()> {
+    let icon = std::env::current_exe().map(|p| format!("{},0", p.display())).unwrap_or_else(|_| "%SystemRoot%\\system32\\imageres.dll,-1043".into());
+    let info = SyncRootInfo::default()
+        .with_display_name(format!("JetStream – {}", mapping.name))
+        .with_icon(icon)
+        .with_version(env!("CARGO_PKG_VERSION"))
+        .with_hydration_type(HydrationType::Full)
+        .with_population_type(PopulationType::Full)
+        .with_protection_mode(ProtectionMode::Personal)
+        .with_allow_pinning(true)
+        .with_path(&mapping.path)?;
+    id.register(info).context("Windows didn't accept the folder")
+}
+
+/// Connect to a mapping's folder; if Windows says it isn't a sync root any more (JetStream
+/// closed in the middle of downloads), register it again and retry once.
+fn connect<F: SyncFilter + 'static>(mapping: &Mapping, id: &SyncRootId, filter: impl Fn() -> F) -> Result<Connection<F>> {
+    match Session::new().connect(&mapping.path, filter()) {
+        Ok(connection) => Ok(connection),
+        Err(e) if e.code().0 as u32 == NOT_UNDER_SYNC_ROOT => {
+            let _ = id.unregister();
+            register(mapping, id).context("couldn't connect the folder")?;
+            Session::new().connect(&mapping.path, filter()).context("couldn't connect the folder")
+        }
+        Err(e) => Err(e).context("couldn't connect the folder"),
+    }
+}
+
+/// Connected only while unmapping a folder that couldn't connect: lets its files go, and
+/// nothing reaches the cloud.
+struct LetGo;
+
+impl SyncFilter for LetGo {
+    fn fetch_data(&self, _request: Request, _ticket: ticket::FetchData, _info: info::FetchData) -> CResult<()> {
+        Err(CloudErrorKind::Unsuccessful)
+    }
+
+    fn dehydrate(&self, _request: Request, ticket: ticket::Dehydrate, _info: info::Dehydrate) -> CResult<()> {
+        ticket.pass().map_err(|_| CloudErrorKind::Unsuccessful)
+    }
+
+    fn delete(&self, _request: Request, ticket: ticket::Delete, _info: info::Delete) -> CResult<()> {
+        ticket.pass().map_err(|_| CloudErrorKind::Unsuccessful)
+    }
+}
+
+/// Run `f` with a mapping that isn't connected briefly connected to `LetGo` (repairing its
+/// registration if needed), so its placeholders can be read and deleted. Best effort.
+fn while_let_go<T>(mapping: &Mapping, f: impl FnOnce() -> T) -> T {
+    let id = sync_root_id(mapping).ok();
+    if let Some(id) = &id {
+        if !id.is_registered().unwrap_or(true) {
+            let _ = register(mapping, id);
+        }
+    }
+    let _connection = id.as_ref().and_then(|id| connect(mapping, id, || LetGo).ok());
+    f()
+}
+
 /// The placeholder Explorer shows for a cloud file or folder.
 fn placeholder_for(entry: &Entry, read_only: bool) -> PlaceholderCreateInfo {
     let time = file_time(entry.modified);
@@ -93,6 +155,18 @@ fn placeholder_for(entry: &Entry, read_only: bool) -> PlaceholderCreateInfo {
 
 fn placeholder_info(path: &Path) -> Option<PlaceholderInfo> {
     Placeholder::open(path).ok()?.info().ok().flatten()
+}
+
+/// Files made or changed in a mapped folder and not uploaded (or marked in sync) yet.
+fn local_changes_in(root: &Path) -> Vec<PathBuf> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .flatten()
+        .filter(|e| !is_temporary(&e.file_name().to_string_lossy()))
+        .filter(|e| e.file_type().is_file() || (e.file_type().is_dir() && e.depth() > 0))
+        .filter(|e| !placeholder_info(e.path()).is_some_and(|i| i.is_in_sync()))
+        .map(|e| e.into_path())
+        .collect()
 }
 
 struct Shared {
@@ -380,14 +454,7 @@ impl Shared {
 
     /// Files made or changed here and not uploaded (or marked in sync) yet.
     fn local_changes(&self) -> Vec<PathBuf> {
-        walkdir::WalkDir::new(&self.mapping.path)
-            .into_iter()
-            .flatten()
-            .filter(|e| !is_temporary(&e.file_name().to_string_lossy()))
-            .filter(|e| e.file_type().is_file() || (e.file_type().is_dir() && e.depth() > 0))
-            .filter(|e| !placeholder_info(e.path()).is_some_and(|i| i.is_in_sync()))
-            .map(|e| e.into_path())
-            .collect()
+        local_changes_in(&self.mapping.path)
     }
 
     // ----- cache limit -----------------------------------------------------------------------
@@ -674,17 +741,7 @@ impl Manager {
         std::fs::create_dir_all(&mapping.path).with_context(|| format!("can't make {}", mapping.path.display()))?;
         let id = sync_root_id(mapping)?;
         if !id.is_registered()? {
-            let icon = std::env::current_exe().map(|p| format!("{},0", p.display())).unwrap_or_else(|_| "%SystemRoot%\\system32\\imageres.dll,-1043".into());
-            let info = SyncRootInfo::default()
-                .with_display_name(format!("JetStream – {}", mapping.name))
-                .with_icon(icon)
-                .with_version(env!("CARGO_PKG_VERSION"))
-                .with_hydration_type(HydrationType::Full)
-                .with_population_type(PopulationType::Full)
-                .with_protection_mode(ProtectionMode::Personal)
-                .with_allow_pinning(true)
-                .with_path(&mapping.path)?;
-            id.register(info).context("Windows didn't accept the folder")?;
+            register(mapping, &id)?;
         }
         let (tx, rx) = mpsc::channel();
         let (poke, poked) = mpsc::channel();
@@ -700,7 +757,7 @@ impl Manager {
             stop: AtomicBool::new(false),
             cache_dirty: AtomicBool::new(true),
         });
-        let connection = Session::new().connect(&mapping.path, Filter(shared.clone())).context("couldn't connect the folder")?;
+        let connection = connect(mapping, &id, || Filter(shared.clone()))?;
         // The top folder is an ordinary folder, not a placeholder, so Windows never asks for
         // its contents: list it now (folders inside it are listed when opened).
         if let Err(e) = shared.refresh_folder(&mapping.prefix) {
@@ -777,27 +834,39 @@ impl Manager {
         }
     }
 
-    /// Files saved here that haven't reached the cloud yet (Unmap would lose them).
-    pub fn local_changes(&self, id: &str) -> Vec<PathBuf> {
-        self.mounts.lock().unwrap().get(id).map(|m| m.shared.local_changes()).unwrap_or_default()
+    /// Files saved here that haven't reached the cloud yet (Unmap would lose them), whether or
+    /// not the mapping is connected.
+    pub fn local_changes(&self, mapping: &Mapping) -> Vec<PathBuf> {
+        match self.mounts.lock().unwrap().get(&mapping.id) {
+            Some(m) => m.shared.local_changes(),
+            None => while_let_go(mapping, || local_changes_in(&mapping.path)),
+        }
     }
 
     /// Unmap: remove the folder and its downloaded copies from this computer (nothing in the
-    /// cloud changes), then unregister it from Explorer.
-    pub fn remove(&self, mapping: &Mapping) -> Result<()> {
-        // Removing the files while still connected: our own deletes don't touch the cloud.
-        if self.mounts.lock().unwrap().contains_key(&mapping.id) && mapping.path.exists() {
-            remove_contents(&mapping.path);
+    /// cloud changes), then unregister it from Explorer. Works when the mapping couldn't
+    /// connect too. Returns the folder if it had to be left behind (delete it by hand).
+    pub fn remove(&self, mapping: &Mapping) -> Result<Option<PathBuf>> {
+        let id = sync_root_id(mapping)?;
+        // Removing the files while connected: our own deletes don't touch the cloud.
+        if mapping.path.exists() {
+            if self.mounts.lock().unwrap().contains_key(&mapping.id) {
+                remove_contents(&mapping.path);
+            } else {
+                while_let_go(mapping, || remove_contents(&mapping.path));
+            }
         }
         self.stop(&mapping.id);
-        let id = sync_root_id(mapping)?;
-        if id.is_registered().unwrap_or(false) {
-            id.unregister().context("Windows didn't let go of the folder")?;
+        // Always try: this is what takes it out of Explorer's navigation pane.
+        if let Err(e) = id.unregister() {
+            if id.is_registered().unwrap_or(true) {
+                return Err(e).context("Windows didn't let go of the folder");
+            }
         }
-        if mapping.path.exists() {
-            std::fs::remove_dir_all(&mapping.path).with_context(|| format!("couldn't remove {}", mapping.path.display()))?;
+        if mapping.path.exists() && std::fs::remove_dir_all(&mapping.path).is_err() && mapping.path.exists() {
+            return Ok(Some(mapping.path.clone()));
         }
-        Ok(())
+        Ok(None)
     }
 }
 

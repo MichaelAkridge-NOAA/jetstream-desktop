@@ -1,7 +1,19 @@
 // npm run test:ui
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { areaPath, averageRate, etaSeconds, newlyFinished, niceCeil, peakRate, phaseText, pushSample } from './flightdeck.js';
+import { areaPath, averageRate, etaSeconds, newlyFinished, niceCeil, overallProgress, peakRate, phaseText, pushSample } from './flightdeck.js';
+
+test('taskbar progress across running jobs', () => {
+  assert.equal(overallProgress([]), null);
+  assert.equal(overallProgress([{ status: 'completed', total_size_bytes: 10, bytes_uploaded: 10 }]), null);
+  const jobs = [
+    { status: 'running', total_size_bytes: 100, bytes_uploaded: 50 },
+    { status: 'running', total_size_bytes: 300, bytes_uploaded: 400 },
+    { status: 'queued', total_size_bytes: 1000, bytes_uploaded: 0 },
+  ];
+  assert.equal(overallProgress(jobs), 88);
+  assert.equal(overallProgress([{ status: 'running', total_size_bytes: 0, progress_percent: 33.6 }]), 34);
+});
 
 test('speed history keeps the newest samples', () => {
   const h = [];

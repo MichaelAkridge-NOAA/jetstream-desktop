@@ -127,6 +127,20 @@ class Mounts {
     });
   }
 
+  /** Connect again now (repairs a folder Windows stopped treating as synced). */
+  async reconnect(id) {
+    const name = this.find(id)?.name || 'The mapping';
+    return this.#run(id, async () => {
+      try {
+        await mountUpdate(id, null, null);
+        app.toast(`${name} is connected again.`, 'success', { timeout: 4000 });
+      } catch (err) {
+        app.toast(`Couldn't reconnect ${name}: ${err.message || err}`, 'error', { timeout: 10000 });
+      }
+      await this.load();
+    });
+  }
+
   /** Unmap; asks first when files saved there haven't uploaded yet. */
   async remove(id, force = false) {
     const mapping = this.find(id);
@@ -138,7 +152,11 @@ class Mounts {
           return false;
         }
         this.confirmUnmap = null;
-        app.toast(`${mapping?.name || 'The mapping'} was removed from this computer. Nothing changed in the cloud.`, 'info', { timeout: 6000 });
+        if (result.left_behind) {
+          app.toast(`${mapping?.name || 'The mapping'} was unmapped, but Windows kept its folder. Delete ${result.left_behind} yourself; nothing changed in the cloud.`, 'warning', { timeout: 15000 });
+        } else {
+          app.toast(`${mapping?.name || 'The mapping'} was removed from this computer. Nothing changed in the cloud.`, 'info', { timeout: 6000 });
+        }
         await this.load();
         return true;
       } catch (err) {

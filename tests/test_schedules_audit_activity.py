@@ -291,6 +291,35 @@ def test_transfer_settings_round_trip(tmp_path, monkeypatch):
     assert transfer_settings.load() == {**defaults, "max_mbps": 25.0, "parallel_jobs": 4}
     (tmp_path / "transfer-settings.json").write_text("not json")
     assert transfer_settings.load() == defaults
+    assert transfer_settings.save({"parallel_jobs": 0})["parallel_jobs"] == 0
+    assert transfer_settings.save({"parallel_jobs": -3})["parallel_jobs"] == 1
+
+
+def test_auto_uploads_at_once_grows_while_faster_and_steps_back():
+    auto = services.AutoConcurrency()
+    mb = 1024 * 1024
+
+    def run(now, per_job, done, queued=5):
+        return auto.update(now, {f"j{i}": done for i in range(per_job)}, queued)
+
+    assert run(0, 2, 0) == 2
+    # 2 jobs at 10 MB/s each: no lower level to compare with, so it tries 3.
+    assert run(30, 2, 300 * mb) == 3
+    assert run(31, 3, 300 * mb) == 3
+    # 3 jobs reach 60 MB/s in all (better than 20): it tries 4.
+    assert run(61, 3, 900 * mb) == 4
+    assert run(62, 4, 900 * mb) == 4
+    # 4 jobs make 62 MB/s in all, under 15% better: back to 3, and it stays there.
+    assert run(92, 4, 1365 * mb) == 3
+    assert run(200, 3, 3000 * mb) == 3
+    # Idle: starts over at 2.
+    assert auto.update(300, {}, 0) == 2
+
+    queue = services.QueueManager(max_concurrent=0)
+    assert queue.auto is not None and queue.max_concurrent == 2
+    queue.set_parallel(3)
+    assert queue.auto is None and queue.max_concurrent == 3
+    assert queue.tune({"a": 1}, 1) == 3
 
 
 def test_engine_jobs_can_be_paused_resumed_and_limited(tmp_path, monkeypatch):

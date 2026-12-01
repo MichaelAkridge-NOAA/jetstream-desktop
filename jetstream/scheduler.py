@@ -107,6 +107,11 @@ class UploadScheduler:
                 logger.error(f"Scheduled folder sync check failed: {e}", exc_info=True)
 
             # Now process queued jobs one at a time (respecting max concurrent)
+            if queue_manager.auto is not None:
+                running = list(queue_manager.running_jobs)
+                rows = db.query(UploadJob.job_id, UploadJob.bytes_uploaded).filter(UploadJob.job_id.in_(running)).all() if running else []
+                queued = db.query(UploadJob).filter(UploadJob.status == "queued").count()
+                queue_manager.tune({job_id: int(done or 0) for job_id, done in rows}, max(queued, len(queue_manager.queue)))
             await self._process_queued_jobs(upload_service, queue_manager)
                     
         finally:

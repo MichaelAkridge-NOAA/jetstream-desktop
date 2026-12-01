@@ -76,6 +76,16 @@ export function newlyFinished(previous, recent) {
   return recent.filter((f) => !seen.has(key(f)));
 }
 
+/** Percent done (0–100, whole) across running jobs, by bytes; null when nothing runs. */
+export function overallProgress(jobs) {
+  const running = jobs.filter((j) => j.status === 'running');
+  if (!running.length) return null;
+  const total = running.reduce((n, j) => n + (Number(j.total_size_bytes) || 0), 0);
+  const done = running.reduce((n, j) => n + Math.min(Number(j.bytes_uploaded) || 0, Number(j.total_size_bytes) || 0), 0);
+  const pct = total > 0 ? (done / total) * 100 : running.reduce((n, j) => n + (Number(j.progress_percent) || 0), 0) / running.length;
+  return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
 /** What the engine is doing, for the parts of a sync that aren't uploading yet. */
 export function phaseText(activity) {
   const c = activity?.checking || {};

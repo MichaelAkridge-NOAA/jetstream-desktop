@@ -28,7 +28,8 @@
   import CompareView from './views/CompareView.svelte';
   import { app } from './lib/state.svelte.js';
   import { folderStatus } from './lib/status.svelte.js';
-  import { onFolderDrop, serverLog } from './lib/platform.js';
+  import { onFolderDrop, serverLog, setTaskbarProgress } from './lib/platform.js';
+  import { overallProgress } from './lib/flightdeck.js';
 
   let dragging = $state(false);
   let dialogRef = $state();
@@ -68,6 +69,11 @@
 
   $effect(() => {
     if (app.server.phase === 'failed') serverLog().then((text) => (log = text));
+  });
+
+  let taskbar = $derived(overallProgress(app.jobList));
+  $effect(() => {
+    setTaskbarProgress(taskbar);
   });
 
   /** Ctrl+K / ⌘K anywhere: the command palette. */

@@ -89,6 +89,8 @@ pub struct UnmapResult {
     removed: bool,
     /// Files saved here that haven't uploaded yet (Unmap was not done: ask first).
     pending: Vec<String>,
+    /// The folder, when Windows wouldn't let it be deleted (it's no longer mapped).
+    left_behind: Option<String>,
 }
 
 #[cfg(windows)]
@@ -317,24 +319,26 @@ pub async fn mount_update(app: AppHandle, id: String, cache_limit: Option<u64>, 
 pub async fn mount_remove(app: AppHandle, id: String, force: bool) -> Result<UnmapResult, String> {
     blocking(move || {
         let mapping = find(&id)?;
+        let mut left_behind = None;
         #[cfg(windows)]
         {
             let m = manager(&app)?;
             if !force {
-                let pending: Vec<String> = m.local_changes(&id).iter().map(|p| p.display().to_string()).collect();
+                let pending: Vec<String> = m.local_changes(&mapping).iter().map(|p| p.display().to_string()).collect();
                 if !pending.is_empty() {
-                    return Ok(UnmapResult { removed: false, pending });
+                    return Ok(UnmapResult { removed: false, pending, left_behind: None });
                 }
             }
-            m.remove(&mapping).map_err(|e| format!("{e:#}"))?;
+            left_behind = m.remove(&mapping).map_err(|e| format!("{e:#}"))?.map(|p| p.display().to_string());
         }
         let _ = force;
         let mounts = app.state::<Mounts>();
         let _edit = mounts.edit.lock().unwrap();
+        mounts.failed.lock().unwrap().remove(&id);
         let list: Vec<Mapping> = mount::load(&data_dir()).into_iter().filter(|m| m.id != id).collect();
         mount::save(&data_dir(), &list).map_err(|e| format!("{e:#}"))?;
         let _ = std::fs::remove_file(state_dir().join(format!("{}.db", mapping.id)));
-        Ok(UnmapResult { removed: true, pending: Vec::new() })
+        Ok(UnmapResult { removed: true, pending: Vec::new(), left_behind })
     })
     .await
 }

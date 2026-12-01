@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow, ProgressBarStatus } from '@tauri-apps/api/window';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import { openUrl as tauriOpenUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
@@ -88,6 +89,16 @@ export async function notify(title, body) {
 export async function openUrl(url) {
   if (isDesktop) await tauriOpenUrl(url);
   else window.open(url, '_blank', 'noopener');
+}
+
+/** Progress on the taskbar icon (0–100), or none with null. */
+export async function setTaskbarProgress(percent) {
+  if (!isDesktop) return;
+  try {
+    await getCurrentWindow().setProgressBar(percent == null ? { status: ProgressBarStatus.None } : { status: ProgressBarStatus.Normal, progress: percent });
+  } catch {
+    /* optional */
+  }
 }
 
 export async function revealPath(path) {
