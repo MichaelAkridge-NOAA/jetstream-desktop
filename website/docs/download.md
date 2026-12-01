@@ -37,9 +37,11 @@ Windows 10 and 11 include the WebView2 runtime JetStream needs.
 !!! note "macOS security warning"
     The app is signed ad hoc but not with an Apple Developer ID or notarized, so the first time you open it macOS says it can't verify the developer. Only proceed if you trust the source: click **Done**, then open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to JetStream, and confirm. After that it opens normally.
 
-    If macOS says JetStream "is damaged and can't be opened" (builds before 0.2.9), move it to Applications and run `xattr -cr /Applications/JetStream.app` in Terminal, then open it again.
+    If macOS says JetStream "is damaged and can't be opened" (builds before 0.2.11), move it to Applications and run `xattr -cr /Applications/JetStream.app` in Terminal, then open it again.
 
-Apps opened from Finder may not inherit your shell's `PATH`. Install the Google Cloud SDK in a standard location such as `/usr/local/bin` or Homebrew, or start JetStream from a terminal with `open -a JetStream`.
+JetStream finds the Google Cloud SDK in your shell's `PATH`, Homebrew, or `~/google-cloud-sdk`, even when opened from Finder. If Settings still says gcloud isn't installed, start JetStream from a terminal with `open -a JetStream`.
+
+Closing the window keeps JetStream running so uploads continue. Click its Dock or menu bar icon to bring it back; quit from the menu bar icon.
 
 ## Linux
 

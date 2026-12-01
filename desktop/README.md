@@ -26,7 +26,7 @@ The standalone web version (`pip install` and `jetstream` in a browser) is descr
   - `jetstream-desktop-windows-latest-installers`: an `.msi` and a setup `.exe`
   - `jetstream-desktop-ubuntu-22.04-portable`: the Linux portable ZIP
   - `jetstream-desktop-ubuntu-22.04-installers`: an `.AppImage` and a `.deb`
-  - `jetstream-desktop-macos-latest-installers`: a macOS `.dmg` for the runner's architecture
+  - `jetstream-desktop-macos-latest-installers`: a macOS `.dmg` for Apple silicon Macs
 4. Unzip the artifact you downloaded (GitHub wraps every artifact in a ZIP). A portable artifact contains the portable ZIP, which you then unzip to run the app.
 
 **Updates:** once a day the app asks GitHub for the latest desktop release and, if it's newer, says so at the bottom of the sidebar and in **Settings → About** with a link to download it. Nothing is downloaded or installed on its own; turn the check off in **Settings → About**. To move a portable copy to a new version, unzip the new one, quit JetStream from the tray, and move or copy the `JetStreamData` folder into it. The update notice can show the data folder; keep a backup until the new app starts successfully.
@@ -50,7 +50,7 @@ Older builds check the previous repository and may not see releases here. Downlo
 - **Portable zip** (`JetStream-<version>-build<number>-linux-x64-portable.zip`): unzip and run `./JetStream`. It needs WebKitGTK 4.1 installed (`libwebkit2gtk-4.1-0` on Ubuntu/Debian).
 - The tray icon needs a desktop with AppIndicator support (GNOME needs the AppIndicator extension).
 
-**On macOS:** open the `.dmg` and drag JetStream to Applications. Check the build's architecture against your Mac; the CI build uses the runner's native architecture. The build is unsigned and not notarized, so macOS Gatekeeper may block it. See the [macOS download instructions](../website/docs/download.md#macos).
+**On macOS:** open the `.dmg` and drag JetStream to Applications. The CI build is for Apple silicon Macs only (the `macos-latest` runner is arm64). The app is signed ad hoc but not notarized, so the first launch is blocked; use **Open Anyway** in **System Settings → Privacy & Security**. See the [macOS download instructions](../website/docs/download.md#macos).
 
 **First run:**
 - Windows warns about unsigned apps. Choose **More info → Run anyway**.
@@ -203,7 +203,7 @@ Older builds check the previous repository and may not see releases here. Downlo
 ## Requirements for users
 
 - **Google Cloud SDK (`gcloud`):** needed for signing in and for gcloud uploads. If it's missing, **Settings** says so and links to the installer.
-- **macOS:** apps opened from Finder don't see your shell's `PATH`. Install the SDK in a standard location such as `/usr/local/bin` or Homebrew, or start the app from a terminal with `open -a JetStream`.
+- **macOS:** apps opened from Finder don't see your shell's `PATH`, so at startup JetStream adds your login shell's `PATH` plus Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) and `~/google-cloud-sdk/bin`. If `gcloud` is somewhere else, start the app from a terminal with `open -a JetStream`.
 
 ## How it works
 
@@ -333,4 +333,4 @@ python scripts/build_desktop.py --package-only   # adds the portable zip; copies
   - An app-changing push to `main` bumps the patch version and records commit subjects in [CHANGELOG.md](CHANGELOG.md). After the three builds succeed, a draft contains their installers and portable ZIPs. A tag such as `desktop-v0.2.0` (which must match the desktop version) also triggers a draft-release build. Publish the draft to make it the "latest" release the app's update check sees.
   - **Build desktop app (macOS)** (`.github/workflows/desktop-mac-linux.yml`) remains available as a separate manual build.
   - The **Run workflow** button only appears once the workflow file is on the default branch.
-- **Code signing:** Windows SmartScreen and macOS Gatekeeper warn about unsigned apps. Signing needs certificates that are not set up yet. See the [Tauri signing guides](https://tauri.app/distribute/).
+- **Code signing:** Windows SmartScreen warns about the unsigned app. On macOS the app is signed ad hoc (`bundle.macOS.signingIdentity: "-"` in `tauri.conf.json`). Without that, macOS reports a downloaded app as "damaged" with no way to open it; ad hoc signing turns this into a normal warning that **Open Anyway** gets past. Removing the warnings entirely needs a Windows certificate and an Apple Developer ID with notarization, which are not set up yet. See the [Tauri signing guides](https://tauri.app/distribute/).

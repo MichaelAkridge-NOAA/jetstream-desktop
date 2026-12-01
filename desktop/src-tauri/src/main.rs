@@ -1375,7 +1375,70 @@ fn confirm_quit(app: &AppHandle) {
         });
 }
 
+/// Apps opened from Finder get a minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin), so gcloud from
+/// Homebrew or Google's installer isn't found by the upload engine, the server or Sign in. Add
+/// the user's shell PATH and the usual install folders. Runs first in main, before Tauri starts.
+#[cfg(target_os = "macos")]
+fn extend_macos_path() {
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
+
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let mut add = |dir: PathBuf| {
+        if dir.is_dir() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+
+    // An interactive login shell reads ~/.zshrc, where Google's installer adds gcloud. Read on
+    // another thread with a time limit: shell setup can wait for something, or leave a
+    // background program holding the output open.
+    const MARK: &str = "__JETSTREAM_PATH__";
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    if let Ok(mut child) = Command::new(&shell)
+        .args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(mut stdout) = child.stdout.take() {
+            std::thread::spawn(move || {
+                let (mut out, mut buf) = (Vec::new(), [0u8; 4096]);
+                while let Ok(n @ 1..) = stdout.read(&mut buf) {
+                    out.extend_from_slice(&buf[..n]);
+                    if String::from_utf8_lossy(&out).matches(MARK).count() >= 2 {
+                        break;
+                    }
+                }
+                let _ = tx.send(String::from_utf8_lossy(&out).into_owned());
+            });
+        }
+        if let Ok(out) = rx.recv_timeout(Duration::from_secs(3)) {
+            if let Some(path) = out.split(MARK).nth(1) {
+                std::env::split_paths(path).for_each(&mut add);
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/homebrew/share/google-cloud-sdk/bin", "/usr/local/share/google-cloud-sdk/bin"] {
+        add(PathBuf::from(dir));
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        add(home.join("google-cloud-sdk").join("bin"));
+    }
+    if let Ok(path) = std::env::join_paths(dirs) {
+        std::env::set_var("PATH", path);
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "macos")]
+    extend_macos_path();
+
     let app = tauri::Builder::default()
         // Must be registered first: a second launch focuses the running app.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
@@ -1467,7 +1530,11 @@ fn main() {
                             .notification()
                             .builder()
                             .title("JetStream is still running")
-                            .body("Uploads continue in the background. Use the tray icon to reopen or quit.")
+                            .body(if cfg!(target_os = "macos") {
+                                "Uploads continue in the background. Use the Dock or menu bar icon to reopen, or the menu bar icon to quit."
+                            } else {
+                                "Uploads continue in the background. Use the tray icon to reopen or quit."
+                            })
                             .show();
                     }
                 }
@@ -1476,10 +1543,14 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building JetStream");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app, event| match event {
+        RunEvent::Exit => {
             mounts::stop_all(app);
             app.state::<Server>().stop();
         }
+        // Clicking the Dock icon after the window was closed (it's only hidden) shows it again.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show_main_window(app),
+        _ => {}
     });
 }

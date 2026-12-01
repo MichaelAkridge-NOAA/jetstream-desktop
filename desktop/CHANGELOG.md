@@ -4,6 +4,13 @@ The desktop app has its own version, separate from the `jetstream` Python packag
 Each release's notes come from its section here (`## 0.2.0`, ...). Notes written ahead for
 the next version are kept by the release bump; otherwise it adds them from commit subjects.
 
+## 0.2.11
+
+### macOS
+- **No more "JetStream is damaged":** the macOS app is now signed ad hoc, so macOS shows its usual unverified-developer warning instead, and **Open Anyway** in Privacy & Security lets you open it. The build is still for Apple silicon Macs only.
+- **Finds gcloud when opened from Finder:** JetStream now looks in your shell's `PATH`, Homebrew and `~/google-cloud-sdk`, so Sign in and uploads work without starting it from a terminal.
+- **Dock icon reopens the window** after you close it (JetStream keeps running so uploads continue).
+
 ## 0.2.10
 
 ### Changes
@@ -28,9 +35,6 @@ the next version are kept by the release bump; otherwise it adds them from commi
 - **Reconnects by itself** after JetStream was closed in the middle of downloads ("The operation is only supported on files under a cloud sync root").
 - **Reconnect now:** right-click a mapping that isn't connected in the sidebar.
 - **Unmap works when a mapping can't connect:** it still checks for files that haven't uploaded, removes the folder from Explorer's navigation pane, and if Windows keeps the folder itself, says where it is so you can delete it.
-
-### macOS
-- **No more "JetStream is damaged":** the macOS app is now signed ad hoc, so macOS shows its usual unverified-developer warning instead, and **Open Anyway** in Privacy & Security lets you open it. The build is still for Apple silicon Macs only.
 
 ## 0.2.8
 
