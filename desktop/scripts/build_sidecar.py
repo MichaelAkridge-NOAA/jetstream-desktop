@@ -7,9 +7,9 @@ far less likely to be flagged by browsers and virus scanners than a self-extract
 On Windows both get version details (JetStream, the desktop version and build) and the icon.
 
 Run from anywhere with the Python environment that has JetStream's requirements
-plus PyInstaller installed:
+plus the pinned PyInstaller installed:
 
-    pip install -r requirements.txt pyinstaller
+    pip install -r requirements.txt -r desktop/requirements-build.txt
     python desktop/scripts/build_sidecar.py [--portable]
 """
 

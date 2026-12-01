@@ -253,7 +253,7 @@ You need:
 Once, from the repository root, build the two helper programs the app starts:
 
 ```bash
-pip install -r requirements.txt pyinstaller
+pip install -r requirements.txt -r desktop/requirements-build.txt   # PyInstaller is pinned there
 python desktop/scripts/build_sidecar.py   # bundled server  -> desktop/src-tauri/binaries/
                                           # (--portable also builds it as a folder for the portable zip)
 python desktop/scripts/build_engine.py    # upload engine   -> desktop/src-tauri/binaries/

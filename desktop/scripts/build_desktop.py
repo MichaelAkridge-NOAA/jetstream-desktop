@@ -74,7 +74,7 @@ def platform_name() -> str:
 
 def build(args) -> None:
     if not args.skip_python_deps:
-        run([sys.executable, "-m", "pip", "install", "--upgrade", "-r", REPO / "requirements.txt", "pyinstaller"])
+        run([sys.executable, "-m", "pip", "install", "--upgrade", "-r", REPO / "requirements.txt", "-r", DESKTOP / "requirements-build.txt"])
     run([sys.executable, DESKTOP / "scripts" / "build_sidecar.py", "--portable"])
     run([sys.executable, DESKTOP / "scripts" / "build_engine.py"])
     run([NPM, "ci"] if (DESKTOP / "package-lock.json").exists() else [NPM, "install"], cwd=DESKTOP)
