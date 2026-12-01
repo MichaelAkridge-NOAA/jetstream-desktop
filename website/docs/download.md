@@ -30,12 +30,14 @@ Windows 10 and 11 include the WebView2 runtime JetStream needs.
 
 ## macOS
 
-1. Download the macOS `.dmg` from [Releases](https://github.com/MichaelAkridge-NOAA/jetstream-desktop/releases) or a successful [Actions run](https://github.com/MichaelAkridge-NOAA/jetstream-desktop/actions/workflows/desktop.yml). Check that the build's architecture matches your Mac; CI builds for the runner's native architecture, not a universal binary.
+1. Download the macOS `.dmg` from [Releases](https://github.com/MichaelAkridge-NOAA/jetstream-desktop/releases) or a successful [Actions run](https://github.com/MichaelAkridge-NOAA/jetstream-desktop/actions/workflows/desktop.yml). The build is for Apple silicon Macs (M1 and later); Intel Macs aren't supported yet.
 2. Open the disk image and drag **JetStream** to **Applications**.
 3. Open JetStream from Applications. Its data is kept in `~/Library/Application Support/JetStream`.
 
 !!! note "macOS security warning"
-    The build is unsigned and not notarized, so Gatekeeper may block it. Only proceed if you trust the source: after attempting to open JetStream, check **System Settings → Privacy & Security** for **Open Anyway**.
+    The app is signed ad hoc but not with an Apple Developer ID or notarized, so the first time you open it macOS says it can't verify the developer. Only proceed if you trust the source: click **Done**, then open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to JetStream, and confirm. After that it opens normally.
+
+    If macOS says JetStream "is damaged and can't be opened" (builds before 0.2.9), move it to Applications and run `xattr -cr /Applications/JetStream.app` in Terminal, then open it again.
 
 Apps opened from Finder may not inherit your shell's `PATH`. Install the Google Cloud SDK in a standard location such as `/usr/local/bin` or Homebrew, or start JetStream from a terminal with `open -a JetStream`.
 

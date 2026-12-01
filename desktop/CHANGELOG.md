@@ -22,6 +22,9 @@ the next version are kept by the release bump; otherwise it adds them from commi
 - **Reconnect now:** right-click a mapping that isn't connected in the sidebar.
 - **Unmap works when a mapping can't connect:** it still checks for files that haven't uploaded, removes the folder from Explorer's navigation pane, and if Windows keeps the folder itself, says where it is so you can delete it.
 
+### macOS
+- **No more "JetStream is damaged":** the macOS app is now signed ad hoc, so macOS shows its usual unverified-developer warning instead, and **Open Anyway** in Privacy & Security lets you open it. The build is still for Apple silicon Macs only.
+
 ## 0.2.8
 
 ### Changes
