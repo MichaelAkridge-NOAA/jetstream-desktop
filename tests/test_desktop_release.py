@@ -102,3 +102,26 @@ def test_patch_bump_synchronizes_version_files(tmp_path, monkeypatch):
     assert set(set_version.current().values()) == {"0.2.2"}
     updated_lock = json.loads(lock.read_text(encoding="utf-8"))
     assert updated_lock["version"] == updated_lock["packages"][""]["version"] == "0.2.2"
+
+
+def test_ad_hoc_macos_signing_disables_hardened_runtime():
+    # Hardened runtime enforces library validation, which rejects the bundled Python.framework.
+    macos = json.loads((DESKTOP / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["bundle"]["macOS"]
+    if macos.get("signingIdentity") == "-":
+        assert macos.get("hardenedRuntime") is False
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_sidecar_ad_hoc_signs_bundled_binaries_on_macos(monkeypatch, platform):
+    build_sidecar = load("build_sidecar")
+    commands = []
+    monkeypatch.setattr(build_sidecar.sys, "platform", platform)
+    monkeypatch.setattr(build_sidecar.subprocess, "run", lambda cmd, **_: commands.append(cmd))
+
+    build_sidecar.pyinstaller("--onefile", Path("dist"))
+
+    cmd = commands[0]
+    if platform == "darwin":
+        assert cmd[cmd.index("--codesign-identity") + 1] == "-"
+    else:
+        assert "--codesign-identity" not in cmd

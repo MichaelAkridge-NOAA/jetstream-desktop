@@ -4,6 +4,11 @@ The desktop app has its own version, separate from the `jetstream` Python packag
 Each release's notes come from its section here (`## 0.2.0`, ...). Notes written ahead for
 the next version are kept by the release bump; otherwise it adds them from commit subjects.
 
+## 0.2.12
+
+### macOS
+- **Fixed: JetStream failing to start on macOS** with "Failed to load Python shared library … different Team IDs" (server exited with code 255). The bundled server and its Python are now signed consistently and the app no longer (hopefully) turns on the hardened runtime, which only applies to notarized apps.
+
 ## 0.2.11
 
 ### macOS

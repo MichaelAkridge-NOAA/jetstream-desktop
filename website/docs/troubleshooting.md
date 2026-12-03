@@ -3,6 +3,12 @@
 ??? question "Windows says the download is dangerous, or \"Windows protected your PC\""
     JetStream isn't code-signed yet, so Windows SmartScreen and some browsers warn about it. Choose **Keep** in the browser, then **More info → Run anyway**. Signing is planned.
 
+??? question "The portable JetStream.exe won't start or is blocked"
+    Windows can block programs that came from a downloaded ZIP. Right-click the ZIP (before unzipping) or **JetStream.exe** → **Properties**, tick **Unblock** on the **General** tab, and click **OK**.
+
+??? question "On a Mac, JetStream stops at startup with \"Failed to load Python shared library … different Team IDs\""
+    This was a signing problem in version 0.2.11. Download and install the latest version from the [download page](download.md).
+
 ??? question "Uploads seem slow"
     Run **Speed check…** from the folder's menu. In about half a minute it says whether the disk or network share, the network, or per-file overhead is the limit, and what helps. Also check **Settings → Uploads**: a speed limit may be set, and **Upload large files in parallel parts** should be on.
 
@@ -19,7 +25,7 @@
     The file on this computer and its cloud copy have different content: one of them changed after uploading. Open **Compare** to see which, then sync to upload the newer version.
 
 ??? question "\"Sign in with Google\" doesn't work"
-    JetStream uses the Google Cloud SDK to sign in. Install it from [cloud.google.com/sdk](https://cloud.google.com/sdk/docs/install), restart JetStream, and try again. **Settings** shows what's missing.
+    JetStream uses the Google Cloud SDK to sign in. Install it from [cloud.google.com/sdk](https://cloud.google.com/sdk/docs/install), then in a terminal run `gcloud init`, `gcloud auth login` and `gcloud auth application-default login`. Restart JetStream and try again. **Settings** shows what's missing.
 
 ??? question "Permission denied (403) on a bucket"
     Your Google account doesn't have the permission needed in that bucket. Cloud storage shows a **read-only** badge when you can only view. See [the permissions list](admins.md#permissions) to send to your bucket's administrator.

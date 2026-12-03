@@ -104,6 +104,9 @@ def pyinstaller(mode: str, distpath: Path) -> None:
     ]
     if sys.platform == "win32":
         cmd += ["--version-file", str(windows_version_file()), "--icon", str(DESKTOP / "src-tauri" / "icons" / "icon.ico")]
+    if sys.platform == "darwin":
+        # Re-sign the bundled Python.framework ad hoc; its python.org Team ID won't load in an ad hoc app.
+        cmd += ["--codesign-identity", "-"]
     cmd.append(str(DESKTOP / "sidecar" / "jetstream_server.py"))
     # Console build on purpose: Tauri starts sidecars without a window
     # (CREATE_NO_WINDOW) and reads their output for the startup error page.

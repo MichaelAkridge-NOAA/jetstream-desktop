@@ -2,6 +2,9 @@
 
 A new install walks you through three steps, ticking them off as you go.
 
+!!! note "Google Cloud SDK first"
+    JetStream needs the [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) installed and signed in (`gcloud init`, `gcloud auth login`, `gcloud auth application-default login`). See [Before you install](download.md#before-you-install-google-cloud-sdk).
+
 ![Getting started](assets/screens/welcome.webp){ .screen }
 
 ## 1. Sign in with Google

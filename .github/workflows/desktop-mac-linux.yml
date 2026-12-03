@@ -64,6 +64,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check the bundled server starts
+        # Catches signing problems that stop the server loading Python ("different Team IDs").
+        shell: bash
+        run: |
+          app=$(find desktop/src-tauri/target -maxdepth 6 -type d -path '*/bundle/macos/*.app' | head -n 1)
+          test -n "$app" || { echo "No .app bundle found"; exit 1; }
+          codesign -dv --verbose=4 "$app" 2>&1
+          codesign -dv --verbose=4 "$app/Contents/MacOS/jetstream-server" 2>&1
+          "$app/Contents/MacOS/jetstream-server" --help > server-help.log 2>&1 || { cat server-help.log; exit 1; }
+          if grep -q "Failed to load Python shared library" server-help.log; then cat server-help.log; exit 1; fi
+
       - name: Package portable build and collect installers
         # macOS: the .dmg (the .app inside is already portable).
         run: python desktop/scripts/build_desktop.py --package-only

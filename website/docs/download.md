@@ -3,6 +3,24 @@
 Published builds are available from the [desktop releases page](https://github.com/MichaelAkridge-NOAA/jetstream-desktop/releases). New versions built on `main` and manually tagged builds first create a draft release, which is not available until a maintainer publishes it.
 When available, development builds can also be downloaded from [GitHub Actions](https://github.com/MichaelAkridge-NOAA/jetstream-desktop/actions/workflows/desktop.yml) (open a successful run and scroll to **Artifacts**). Windows and Linux portable builds have separate `-portable` artifacts; installers are in `-installers` artifacts. GitHub wraps each artifact in a ZIP, so unzip the artifact first to reach the portable ZIP.
 
+## Before you install: Google Cloud SDK
+
+!!! warning "Required for every version (Windows, macOS, Linux; installer or portable)"
+    JetStream signs in and reaches your buckets through the Google Cloud SDK (`gcloud`). Install it and sign in once before using JetStream:
+
+    1. [Install the Google Cloud SDK](https://cloud.google.com/sdk/docs/install).
+    2. In a new terminal (Command Prompt, PowerShell or Terminal), set it up and sign in:
+
+        ```bash
+        gcloud init
+        gcloud auth login
+        gcloud auth application-default login
+        ```
+
+        `gcloud init` picks your account and default project, `gcloud auth login` signs in the `gcloud` tool, and `gcloud auth application-default login` creates the application default credentials (ADC) JetStream uses for uploads. Each one opens a browser window for your Google sign-in.
+
+    Restart JetStream after installing the SDK. **Settings** shows what's missing.
+
 ## Windows
 
 === "Portable (recommended)"
@@ -13,6 +31,9 @@ When available, development builds can also be downloaded from [GitHub Actions](
 
     1. Unzip it anywhere: your Documents folder, a shared drive, or a USB stick.
     2. Run **JetStream.exe**. Nothing is installed, and no administrator rights are needed.
+
+    !!! tip "JetStream.exe won't start or is blocked"
+        On some systems Windows blocks programs from a downloaded ZIP. Right-click the downloaded ZIP (before unzipping) or **JetStream.exe** → **Properties**, tick **Unblock** at the bottom of the **General** tab, and click **OK**. Unblocking the ZIP before extracting unblocks everything inside it.
 
     Job history, logs and the upload manifest stay in the **JetStreamData** folder next to the program, so the whole folder can travel with you.
 
@@ -73,7 +94,7 @@ The tray icon needs a desktop with AppIndicator support (on GNOME, the AppIndica
 
 ## You'll also need
 
-- **Google Cloud SDK** (`gcloud`) for signing in with your Google account: [install it](https://cloud.google.com/sdk/docs/install). JetStream tells you if it's missing.
+- **Google Cloud SDK** (`gcloud`), installed and signed in, including `gcloud auth application-default login`. See [Before you install](#before-you-install-google-cloud-sdk).
 - Access to a Google Cloud Storage bucket. See [For IT and admins](admins.md#permissions) for the permissions.
 
 ## Updating
